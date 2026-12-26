@@ -35,6 +35,7 @@ add_library(blitz
     src/base/assert.cpp
     src/base/decimal.cpp
     src/base/diagnostics.cpp
+    src/base/executableMemory.cpp
     src/base/floatValue.cpp
     src/base/naturalNumber.cpp
     src/base/stringInterner.cpp
@@ -45,6 +46,7 @@ add_library(blitz
     src/codegen/compile.cpp
     src/codegen/livePlan.cpp
     src/driver/build.cpp
+    src/driver/jit.cpp
     src/driver/runtimeLibrary.cpp
     src/hil/bodyParser.cpp
     src/hil/bodyPrinter.cpp
@@ -90,6 +92,8 @@ add_library(blitz
     src/lil/type.cpp
     src/lil/verifier.cpp
     src/link/linkExecutable.cpp
+    src/link/memoryImage.cpp
+    src/link/relocation.cpp
     src/object/elf.cpp
     src/target/cpuFeatures.cpp
     src/target/dataLayout.cpp
@@ -103,7 +107,7 @@ add_library(blitz::blitz ALIAS blitz)
 target_include_directories(blitz PUBLIC include PRIVATE src)
 target_compile_features(blitz PUBLIC cxx_std_23)
 target_compile_definitions(blitz PUBLIC BLITZ_ENABLE_CHECKS=$<BOOL:${BLITZ_ENABLE_CHECKS}>)
-target_link_libraries(blitz PUBLIC Threads::Threads PRIVATE blitzOptions)
+target_link_libraries(blitz PUBLIC Threads::Threads ${CMAKE_DL_LIBS} PRIVATE blitzOptions)
 
 if(BLITZ_BUILD_TOOLS)
     add_subdirectory(tools)

@@ -2,6 +2,7 @@
 
 #include "backend/x86/startup.hpp"
 #include "blitz/codegen/compile.hpp"
+#include "blitz/hil/lower.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
 #include "blitz/link/linkExecutable.hpp"
@@ -119,6 +120,20 @@ buildExecutable(const lil::Module& module, Diagnostics& diagnostics, const Build
     }
     objects.push_back(std::move(*program));
     return link::linkExecutable(objects, diagnostics, {.strip = options.strip});
+}
+
+std::optional<std::vector<std::uint8_t>>
+buildObject(const hil::Module& module, Diagnostics& diagnostics, const BuildOptions& options)
+{
+    const std::unique_ptr<lil::Module> lowered = hil::verifyAndLower(module, diagnostics);
+    return lowered != nullptr ? buildObject(*lowered, diagnostics, options) : std::nullopt;
+}
+
+std::optional<std::vector<std::uint8_t>>
+buildExecutable(const hil::Module& module, Diagnostics& diagnostics, const BuildOptions& options)
+{
+    const std::unique_ptr<lil::Module> lowered = hil::verifyAndLower(module, diagnostics);
+    return lowered != nullptr ? buildExecutable(*lowered, diagnostics, options) : std::nullopt;
 }
 
 } // namespace blitz

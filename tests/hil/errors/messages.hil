@@ -344,3 +344,6 @@ void f() { [3]i32 a = {}; for (u8 v in a) { } }
 ---
 // error: `a` may not have a value yet
 void f() { [3]i32 a; for (i32 v in a) { } }
+---
+// error: expected a name, but `hidden` has another meaning
+i32 hidden(i32 x) { return x; }

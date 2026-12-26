@@ -1,6 +1,7 @@
 #include "hil/moduleLowering.hpp"
 
 #include "blitz/hil/lower.hpp"
+#include "blitz/hil/verifier.hpp"
 #include "hil/functionLowering.hpp"
 
 #include <algorithm>
@@ -195,6 +196,12 @@ std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostic
         }
     }
     return diagnostics.errorCount() == errors ? std::move(lowering.result) : nullptr;
+}
+
+std::unique_ptr<lil::Module> verifyAndLower(const Module& module, Diagnostics& diagnostics,
+                                            const LowerOptions& options)
+{
+    return verify(module, diagnostics) ? lower(module, diagnostics, options) : nullptr;
 }
 
 } // namespace blitz::hil

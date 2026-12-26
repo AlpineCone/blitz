@@ -21,4 +21,8 @@ struct LowerOptions
 [[nodiscard]] std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostics,
                                                  const LowerOptions& options = {});
 
+// Checks the module first. Null also stands for a module that is not valid.
+[[nodiscard]] std::unique_ptr<lil::Module>
+verifyAndLower(const Module& module, Diagnostics& diagnostics, const LowerOptions& options = {});
+
 } // namespace blitz::hil

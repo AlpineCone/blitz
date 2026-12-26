@@ -9,6 +9,11 @@
 #include <optional>
 #include <vector>
 
+namespace blitz::hil
+{
+class Module;
+} // namespace blitz::hil
+
 namespace blitz
 {
 
@@ -32,6 +37,14 @@ buildObject(const lil::Module& module, Diagnostics& diagnostics, const BuildOpti
 // if the module declares and uses them.
 [[nodiscard]] std::optional<std::vector<std::uint8_t>>
 buildExecutable(const lil::Module& module, Diagnostics& diagnostics,
+                const BuildOptions& options = {});
+
+// The same for HIL. These check the module first.
+
+[[nodiscard]] std::optional<std::vector<std::uint8_t>>
+buildObject(const hil::Module& module, Diagnostics& diagnostics, const BuildOptions& options = {});
+[[nodiscard]] std::optional<std::vector<std::uint8_t>>
+buildExecutable(const hil::Module& module, Diagnostics& diagnostics,
                 const BuildOptions& options = {});
 
 } // namespace blitz

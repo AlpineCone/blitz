@@ -1,6 +1,7 @@
 #include "blitz/base/diagnostics.hpp"
 #include "blitz/base/threadPool.hpp"
 #include "blitz/driver/build.hpp"
+#include "blitz/driver/jit.hpp"
 #include "blitz/hil/lower.hpp"
 #include "blitz/hil/text.hpp"
 #include "blitz/hil/verifier.hpp"
@@ -38,6 +39,7 @@ constexpr std::string_view Usage =
     "  blitz format <file>             Print the file in its usual form\n"
     "  blitz lower <file.hil>          Print the file as LIL\n"
     "  blitz run <file>                Run `main` in the interpreter\n"
+    "  blitz jit <file>                Run `main` as machine code, without making a file\n"
     "  blitz build <file> [options]    Make a static executable that starts with `main`\n"
     "\n"
     "Files that end with `.hil` hold HIL, and all others hold LIL.\n"
@@ -210,6 +212,18 @@ int run(const lil::Module& module)
     return 0;
 }
 
+int runInMemory(const lil::Module& module)
+{
+    Diagnostics diagnostics;
+    Jit jit;
+    if (!jit.add(module, diagnostics))
+    {
+        return fail(diagnostics.take().at(0).message);
+    }
+    auto* const start = jit.function<int()>("main");
+    return start != nullptr ? start() : fail("the file needs a function `main` that is exported");
+}
+
 int build(const std::string& path, std::span<char* const> words)
 {
     BuildOptions options;
@@ -321,7 +335,7 @@ int start(std::span<char* const> arguments)
     {
         return build(arguments[2], arguments.subspan(3));
     }
-    constexpr std::string_view Commands[] = {"check", "format", "lower", "run"};
+    constexpr std::string_view Commands[] = {"check", "format", "lower", "run", "jit"};
     if (arguments.size() != 3 || std::ranges::find(Commands, command) == std::end(Commands))
     {
         return showUsage();
@@ -339,7 +353,7 @@ int start(std::span<char* const> arguments)
     {
         write(stdout, lil::print(*program.lil));
     }
-    return command == "run" ? run(*program.lil) : 0;
+    return command == "run" ? run(*program.lil) : command == "jit" ? runInMemory(*program.lil) : 0;
 }
 
 } // namespace

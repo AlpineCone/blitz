@@ -195,6 +195,7 @@ private:
         }
         std::size_t depth = 0;
         bool hasValue = false;
+        std::size_t wrongName = item.start; // A word of the language where a name should be.
         while (true)
         {
             if (cursor.isAt(TokenKind::End))
@@ -237,10 +238,15 @@ private:
                 }
             }
             else if (item.name.empty() && depth == 0 && cursor.isAt(TokenKind::Word) &&
-                     !isKeyword(word) &&
                      (cursor.isAtSign("(", 1) || cursor.isAtSign("=", 1) ||
                       cursor.isAtSign(";", 1)))
             {
+                if (isKeyword(word))
+                {
+                    wrongName = cursor.currentPosition();
+                    cursor.advance();
+                    continue;
+                }
                 item.place = cursor.currentLocation();
                 item.name = cursor.expectName("a name");
                 continue;
@@ -251,7 +257,11 @@ private:
         cursor.advance();
         if (item.name.empty())
         {
-            cursor.moveTo(item.start);
+            cursor.moveTo(wrongName);
+            if (wrongName != item.start)
+            {
+                cursor.expectName("a name");
+            }
             cursor.failExpecting("a declaration");
             return;
         }

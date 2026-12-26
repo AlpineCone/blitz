@@ -76,3 +76,4 @@ if(TARGET blitzTool AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
 endif()
 blitzAddTest(linkTests link/linkTests.cpp native/nativeProgram.cpp)
 target_include_directories(linkTests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+blitzAddTest(jitTests driver/jitTests.cpp)
