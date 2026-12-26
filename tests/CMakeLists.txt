@@ -17,6 +17,15 @@ blitzAddTest(baseTests
     base/stringInternerTests.cpp
     base/threadPoolTests.cpp
 )
+blitzAddTest(lilTests
+    lil/evaluateTests.cpp
+    lil/programTests.cpp
+    lil/structureTests.cpp
+)
+blitzAddTest(lilRandomTests lil/randomTests.cpp)
+blitzAddTest(lilDamageTests lil/damageTests.cpp)
+target_compile_definitions(lilDamageTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(lilTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 blitzAddTest(wideIntTests base/wideIntTests.cpp)
 blitzAddTest(floatTests base/floatValueTests.cpp)
 blitzAddTest(floatTextTests base/floatTextTests.cpp)

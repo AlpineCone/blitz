@@ -24,7 +24,9 @@ class SmallVector
 public:
     using value_type = T; // NOLINT(readability-identifier-naming): name required by the standard
 
-    explicit SmallVector(Allocator& memory = systemAllocator()) : allocator(&memory) {}
+    SmallVector() : SmallVector(systemAllocator()) {}
+
+    explicit SmallVector(Allocator& memory) : allocator(&memory) {}
 
     SmallVector(std::initializer_list<T> values, Allocator& memory = systemAllocator())
         : allocator(&memory)

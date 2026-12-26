@@ -1,0 +1,246 @@
+target "x86_64-linux-gnu"
+
+extern fn @unknown(i32)
+
+fn @factorial(i64 %n) -> i64 {
+entry:
+    %done = cmp.le.s.i64 %n, 1
+    br %done, base, more weight 9
+base:
+    ret 1
+more:
+    %m = sub.i64 %n, 1
+    %f = call @factorial(%m)
+    %r = mul.i64 %f, %n
+    ret %r
+}
+
+// => i64 3628800
+export fn @recursion() -> i64 {
+entry:
+    %r = call @factorial(10)
+    ret %r
+}
+
+// Swapping parameters shows that all of them change at the same moment.
+// => i32 1, i32 2
+export fn @parallelArguments() -> i32, i32 {
+entry:
+    br loop(1, 2, 0)
+loop(i32 %a, i32 %b, i32 %i):
+    %n = add.i32 %i, 1
+    %more = cmp.lt.s.i32 %n, 4
+    br %more, loop(%b, %a, %n), exit
+exit:
+    ret %b, %a
+}
+
+fn @classify(i32 %x) -> i32 {
+entry:
+    switch.i32 %x, other, 0: zero, 1: small(10), -1: small(20)
+other:
+    ret 0
+zero:
+    ret 1
+small(i32 %v):
+    ret %v
+}
+
+// => i32 1, i32 10, i32 20, i32 0
+export fn @switches() -> i32, i32, i32, i32 {
+entry:
+    %a = call @classify(0)
+    %b = call @classify(1)
+    %c = call @classify(-1)
+    %d = call @classify(7)
+    ret %a, %b, %c, %d
+}
+
+fn @count(i64 %n, i64 %total) -> i64 {
+slot %unused 64
+entry:
+    %done = cmp.eq.i64 %n, 0
+    br %done, end, next
+end:
+    ret %total
+next:
+    %m = sub.i64 %n, 1
+    %t = add.i64 %total, 1
+    ret.call @count(%m, %t)
+}
+
+// Far deeper than the limit for active calls.
+// => i64 50000
+export fn @tailCalls() -> i64 {
+entry:
+    %r = call @count(50000, 0)
+    ret %r
+}
+
+// => limit too many calls are active at the same time
+export fn @endlessRecursion() -> i64 {
+entry:
+    %r = call @endlessRecursion()
+    ret %r
+}
+
+fn @throws(i32 %x) -> i32 {
+entry:
+    %bad = cmp.gt.s.i32 %x, 5
+    br %bad, fail, good
+fail:
+    unwind @table
+good:
+    %y = add.i32 %x, 1
+    ret %y
+}
+
+fn @passesOn(i32 %x) -> i32 {
+entry:
+    %y = call @throws(%x)
+    ret %y
+}
+
+fn @catches(i32 %x) -> i32 {
+entry:
+    invoke @passesOn(%x), normal(100), cleanup(200)
+normal(i32 %r, i32 %extra):
+    %s = add.i32 %r, %extra
+    ret %s
+cleanup(ptr %exception, i32 %code):
+    %same = cmp.eq.ptr %exception, @table
+    %t = select.i32 %same, %code, 0
+    ret %t
+}
+
+const @table align 8 { ptr @twice, ptr null }
+
+// => i32 104, i32 200
+export fn @exceptions() -> i32, i32 {
+entry:
+    %a = call @catches(3)
+    %b = call @catches(6)
+    ret %a, %b
+}
+
+// => unwinds
+export fn @uncaught() -> i32 {
+entry:
+    %a = call @throws(6)
+    ret %a
+}
+
+// => trap unwind
+export fn @uncaughtInNounwind() -> i32 nounwind {
+entry:
+    %a = call @throws(6)
+    ret %a
+}
+
+fn @twice(i32 %x) -> i32 conv(c) {
+entry:
+    %y = add.i32 %x, %x
+    ret %y
+}
+
+// => i32 42
+export fn @indirectCall() -> i32 {
+entry:
+    %p = load.ptr @table
+    %r = call.indirect fn(i32) -> i32 at %p(21)
+    ret %r
+}
+
+// => undefined `@twice` has another signature
+export fn @wrongSignature() -> i64 {
+entry:
+    %r = call.indirect fn(i64) -> i64 at @twice(21)
+    ret %r
+}
+
+// => undefined the pointer to call is not the address of a function
+export fn @callsNull() {
+entry:
+    call.indirect fn() at null()
+    ret
+}
+
+// => undefined branches on poison
+export fn @branchesOnPoison() {
+entry:
+    br poison, a, a
+a:
+    ret
+}
+
+// => undefined the assumption does not hold
+export fn @wrongAssumption() {
+entry:
+    assume false
+    ret
+}
+
+// => undefined this code must never run
+export fn @runsUnreachable() {
+entry:
+    unreachable
+}
+
+// => trap bounds
+export fn @trapsByItself() noreturn {
+entry:
+    trap bounds
+}
+
+// => unsupported `@unknown` is defined outside of this module
+export fn @callsUnknown() {
+entry:
+    call @unknown(1)
+    ret
+}
+
+fn @changes(ptr byval(8, 4) %copy) -> i32 {
+entry:
+    store.i32 9, %copy
+    %v = load.i32 %copy
+    ret %v
+}
+
+// => i32 9, i32 1
+export fn @structByValue() -> i32, i32 {
+slot %a 8 align 4
+entry:
+    store.i64 1, %a, align 4
+    %x = call @changes(%a)
+    %y = load.i32 %a
+    ret %x, %y
+}
+
+fn @needsPointer(ptr nonnull %p) -> i1 {
+entry:
+    %c = cmp.eq.ptr %p, null
+    ret %c
+}
+
+// => i1 poison
+export fn @brokenNonnull() -> i1 {
+entry:
+    %c = call @needsPointer(null)
+    ret %c
+}
+
+// => i32 24
+export fn @floatingOperations() -> i32 {
+floating:
+    %c = mul.i32 %b, %i
+    %b = add.i32 %i, 1
+entry:
+    br loop(0, 0)
+loop(i32 %i, i32 %total):
+    %t = add.i32 %total, %c
+    %more = cmp.lt.s.i32 %b, 4
+    br %more, loop(%b, %t), exit
+exit:
+    %u = add.i32 %t, 4
+    ret %u
+}

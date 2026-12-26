@@ -1,0 +1,318 @@
+// Each function marked with an arrow runs without arguments and must end as the arrow says.
+target "x86_64-linux-gnu"
+
+// => i8 -128
+export fn @addWraps() -> i8 {
+entry:
+    %r = add.i8 127, 1
+    ret %r
+}
+
+// => i8 poison
+export fn @addNoSignedWrap() -> i8 {
+entry:
+    %r = add.i8.nsw 127, 1
+    ret %r
+}
+
+// => i8 -128
+export fn @addNoUnsignedWrap() -> i8 {
+entry:
+    %r = add.i8.nuw 127, 1
+    ret %r
+}
+
+// => trap overflow
+export fn @addTraps() -> i8 {
+entry:
+    %r = add.trap.s.i8 127, 1
+    ret %r
+}
+
+// => i8 127, i8 -1, i8 0
+export fn @saturates() -> i8, i8, i8 {
+entry:
+    %a = add.sat.s.i8 100, 100
+    %b = add.sat.u.i8 200, 100
+    %c = sub.sat.u.i8 1, 2
+    ret %a, %b, %c
+}
+
+// => i8 -56, i1 true
+export fn @overflowFlag() -> i8, i1 {
+entry:
+    %a, %b = add.overflow.s.i8 100, 100
+    ret %a, %b
+}
+
+// => i64 0, i64 1, i1 false
+export fn @carryChain() -> i64, i64, i1 {
+entry:
+    %low, %carry = add.carry.i64 -1, 1, false
+    %high, %out = add.carry.i64 0, 0, %carry
+    ret %low, %high, %out
+}
+
+// => i64 -1, i64 -1, i1 true
+export fn @borrowChain() -> i64, i64, i1 {
+entry:
+    %low, %borrow = sub.borrow.i64 0, 1, false
+    %high, %out = sub.borrow.i64 0, 0, %borrow
+    ret %low, %high, %out
+}
+
+// => i64 1, i64 -2, i64 1, i64 0
+export fn @wideProduct() -> i64, i64, i64, i64 {
+entry:
+    %a, %b = mul.wide.u.i64 -1, -1
+    %c, %d = mul.wide.s.i64 -1, -1
+    ret %a, %b, %c, %d
+}
+
+// => i32 -3, i32 -1, i32 1431655763
+export fn @division() -> i32, i32, i32 {
+entry:
+    %a = div.s.i32 -10, 3
+    %b = rem.s.i32 -10, 3
+    %c = div.u.i32 0xfffffff9, 3
+    ret %a, %b, %c
+}
+
+// => trap divideByZero
+export fn @divideByZero() -> i32 {
+entry:
+    %a = div.u.i32 1, 0
+    ret %a
+}
+
+// => trap overflow
+export fn @divideOverflows() -> i32 {
+entry:
+    %a = div.s.i32 -2147483648, -1
+    ret %a
+}
+
+// => i32 0
+export fn @remainderOfSmallest() -> i32 {
+entry:
+    %a = rem.s.i32 -2147483648, -1
+    ret %a
+}
+
+// => undefined an `unchecked` division by zero
+export fn @uncheckedDivision() -> i32 {
+entry:
+    %a = div.u.i32.unchecked 1, 0
+    ret %a
+}
+
+// => i32 poison
+export fn @inexactDivision() -> i32 {
+entry:
+    %a = div.u.i32.exact 7, 2
+    ret %a
+}
+
+// => undefined poison decides whether the operation traps
+export fn @poisonDividend() -> i32 {
+entry:
+    %a = div.u.i32 poison, 2
+    ret %a
+}
+
+// => i32 2, i32 poison, i32 -1
+export fn @shifts() -> i32, i32, i32 {
+entry:
+    %a = shl.i32 1, 33
+    %b = shl.i32.inrange 1, 33
+    %c = shr.s.i32 -2147483648, 31
+    ret %a, %b, %c
+}
+
+// => i32 591751049, i32 305419896, i32 -2128394905
+export fn @bitMoves() -> i32, i32, i32 {
+entry:
+    %a = funnel.l.i32 0x12345678, 0x9abcdef0, 4
+    %b = funnel.r.i32 0x9abcdef0, 0x12345678, 32
+    %c = rotr.i32 0x12345678, 4
+    %d = rotl.i32 %a, 0
+    ret %d, %b, %c
+}
+
+// => i32 3, i32 32, i32 poison, i32 24
+export fn @bitCounts() -> i32, i32, i32, i32 {
+entry:
+    %a = popcount.i32 7
+    %b = clz.i32 0
+    %c = ctz.i32.nonzero 0
+    %d = clz.i32 255
+    ret %a, %b, %c, %d
+}
+
+// => i32 2018915346, i8 -128
+export fn @reversals() -> i32, i8 {
+entry:
+    %a = byteswap.i32 0x12345678
+    %b = bitreverse.i8 1
+    ret %a, %b
+}
+
+// => i200 803469022129495137770981046170581301261101496891396417650687, i200 -1
+export fn @wideIntegers() -> i200, i200 {
+entry:
+    %a = shr.u.i200 -1, 1
+    %b = mul.i200 %a, 2
+    %c = add.i200 %b, 1
+    ret %a, %c
+}
+
+// => f64 0.5, f64 inf, i1 true, i1 false, i1 true
+export fn @floats() -> f64, f64, i1, i1, i1 {
+entry:
+    %a = fdiv.f64 1, 2
+    %b = fdiv.f64 1, 0
+    %c = fcmp.uno.f64 nan, 1
+    %d = fcmp.oeq.f64 nan, nan
+    %e = fclass.f64 -0.0, negzero|poszero
+    ret %a, %b, %c, %d, %e
+}
+
+// => f32 poison
+export fn @brokenFloatPromise() -> f32 {
+entry:
+    %a = fadd.f32.fast inf, 1
+    ret %a
+}
+
+// => i32 2147483647, i32 0, i32 poison, i8 -1
+export fn @floatToInt() -> i32, i32, i32, i8 {
+entry:
+    %a = ftoi.s.i32 f64 1e10
+    %b = ftoi.s.i32 f64 nan
+    %c = ftoi.s.i32.inrange f64 1e10
+    %d = ftoi.u.i8 f32 300
+    ret %a, %b, %c, %d
+}
+
+// => trap conversion
+export fn @floatToIntTraps() -> i32 {
+entry:
+    %a = ftoi.trap.s.i32 f64 1e10
+    ret %a
+}
+
+// => <2>i16 <1, 2>, i32 131073, <4>i8 <1, 0, 2, 0>
+export fn @bitcasts() -> <2>i16, i32, <4>i8 {
+entry:
+    %a = bitcast.<2>i16 i32 0x00020001
+    %b = bitcast.i32 %a
+    %c = bitcast.<4>i8 %a
+    ret %a, %b, %c
+}
+
+// => i8 5, i8 0, i8 poison
+export fn @poisonRules() -> i8, i8, i8 {
+entry:
+    %a = select.i8 true, 5, poison
+    %b = freeze.i8 poison
+    %c = and.i8 poison, 0
+    ret %a, %b, %c
+}
+
+// => f64 -1.5, f64 7.0, f64 1.0, f64 13.0, f64 1.5, f64 -2.0, f64 2.0, f64 -3.0
+export fn @floatOperations() -> f64, f64, f64, f64, f64, f64, f64, f64 {
+entry:
+    %a = fsub.f64 2, 3.5
+    %b = fmul.f64 2, 3.5
+    %c = frem.f64 7, 2
+    %d = fma.f64 2, 3, 7
+    %e = fsqrt.f64 2.25
+    %f = fneg.f64 2
+    %g = fabs.f64 -2
+    %h = fcopysign.f64 3, -0.0
+    ret %a, %b, %c, %d, %e, %f, %g, %h
+}
+
+// => f32 2.0, f32 3.0, f32 2.0, f32 -3.0, f32 3.0
+export fn @rounding() -> f32, f32, f32, f32, f32 {
+entry:
+    %a = fround.even.f32 2.5
+    %b = fround.away.f32 2.5
+    %c = fround.zero.f32 2.5
+    %d = fround.down.f32 -2.5
+    %e = fround.up.f32 2.5
+    ret %a, %b, %c, %d, %e
+}
+
+// => f32 -0.0, f32 0.0, f32 1.0, f32 1.0, i1 true
+export fn @smallestAndLargest() -> f32, f32, f32, f32, i1 {
+entry:
+    %a = fmin.f32 0.0, -0.0
+    %b = fmax.f32 -0.0, 0.0
+    %c = fmin.num.f32 nan, 1
+    %d = fmax.num.f32 1, nan
+    %e = fmin.f32 nan, 1
+    %f = fclass.f32 %e, qnan
+    ret %a, %b, %c, %d, %f
+}
+
+// Lanes compare 1 with 2, 2 with 2, 2 with 1, and nan with 1.
+// => <4>i1 <false, true, false, false>, <4>i1 <true, false, true, false>, <4>i1 <true, false, false, false>, <4>i1 <true, true, false, false>, <4>i1 <false, false, true, false>, <4>i1 <false, true, true, false>, <4>i1 <true, true, true, false>
+export fn @orderedComparisons() -> <4>i1, <4>i1, <4>i1, <4>i1, <4>i1, <4>i1, <4>i1 {
+floating:
+    %a = fcmp.oeq.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %b = fcmp.one.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %c = fcmp.olt.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %d = fcmp.ole.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %e = fcmp.ogt.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %f = fcmp.oge.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %g = fcmp.ord.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+entry:
+    ret %a, %b, %c, %d, %e, %f, %g
+}
+
+// => <4>i1 <false, true, false, true>, <4>i1 <true, false, true, true>, <4>i1 <true, false, false, true>, <4>i1 <true, true, false, true>, <4>i1 <false, false, true, true>, <4>i1 <false, true, true, true>, <4>i1 <false, false, false, true>
+export fn @unorderedComparisons() -> <4>i1, <4>i1, <4>i1, <4>i1, <4>i1, <4>i1, <4>i1 {
+floating:
+    %a = fcmp.ueq.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %b = fcmp.une.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %c = fcmp.ult.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %d = fcmp.ule.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %e = fcmp.ugt.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %f = fcmp.uge.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+    %g = fcmp.uno.<4>f32 <1, 2, 2, nan>, <2, 2, 1, 1>
+entry:
+    ret %a, %b, %c, %d, %e, %f, %g
+}
+
+// Lanes compare 1 with -1, and 1 with 1.
+// => <2>i1 <false, true>, <2>i1 <true, false>, <2>i1 <false, false>, <2>i1 <false, true>, <2>i1 <true, false>, <2>i1 <true, true>, <2>i1 <true, false>, <2>i1 <true, true>, <2>i1 <false, false>, <2>i1 <false, true>
+export fn @intComparisons() -> <2>i1, <2>i1, <2>i1, <2>i1, <2>i1, <2>i1, <2>i1, <2>i1, <2>i1, <2>i1 {
+floating:
+    %a = cmp.eq.<2>i8 splat 1, <-1, 1>
+    %b = cmp.ne.<2>i8 splat 1, <-1, 1>
+    %c = cmp.lt.s.<2>i8 splat 1, <-1, 1>
+    %d = cmp.le.s.<2>i8 splat 1, <-1, 1>
+    %e = cmp.gt.s.<2>i8 splat 1, <-1, 1>
+    %f = cmp.ge.s.<2>i8 splat 1, <-1, 1>
+    %g = cmp.lt.u.<2>i8 splat 1, <-1, 1>
+    %h = cmp.le.u.<2>i8 splat 1, <-1, 1>
+    %i = cmp.gt.u.<2>i8 splat 1, <-1, 1>
+    %j = cmp.ge.u.<2>i8 splat 1, <-1, 1>
+entry:
+    ret %a, %b, %c, %d, %e, %f, %g, %h, %i, %j
+}
+
+// => i16 -1, i16 255, i16 poison, i4 -1, i4 poison, f32 -1.0, f32 255.0, f32 0.1
+export fn @conversions() -> i16, i16, i16, i4, i4, f32, f32, f32 {
+entry:
+    %a = sext.i16 i8 -1
+    %b = zext.i16 i8 -1
+    %c = zext.i16.nneg i8 -1
+    %d = trunc.i4.nsw i8 -1
+    %e = trunc.i4.nuw i8 -1
+    %f = itof.s.f32 i8 -1
+    %g = itof.u.f32 i8 -1
+    %h = fconvert.f32 f64 0.1
+    ret %a, %b, %c, %d, %e, %f, %g, %h
+}

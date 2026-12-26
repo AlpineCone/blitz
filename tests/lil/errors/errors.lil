@@ -1,0 +1,327 @@
+// Each part must give the error that its first line names.
+---
+// error: there is no operation `ad`
+fn @f() {
+entry:
+    %a = ad.i32 1, 2
+    ret
+}
+---
+// error: `add` needs a type, such as `add.i32`
+fn @f() {
+entry:
+    %a = add 1, 2
+    ret
+}
+---
+// error: `add` has no flag `fast`
+fn @f() {
+entry:
+    %a = add.i32.fast 1, 2
+    ret
+}
+---
+// error: `fadd` does not work on the type `i32`
+fn @f() {
+entry:
+    %a = fadd.i32 1, 2
+    ret
+}
+---
+// error: `%b` is not defined
+fn @f() {
+entry:
+    %a = add.i32 %b, 2
+    ret
+}
+---
+// error: `%a` is defined twice
+fn @f() {
+entry:
+    %a = add.i32 1, 2
+    %a = add.i32 1, 2
+    ret
+}
+---
+// error: block `next` is not defined
+fn @f() {
+entry:
+    br next
+}
+---
+// error: block `entry` is defined twice
+fn @f() {
+entry:
+    br entry
+entry:
+    ret
+}
+---
+// error: `300` is not a value of type `i8`
+fn @f() {
+entry:
+    %a = add.i8 300, 2
+    ret
+}
+---
+// error: expected a type before this constant, such as `i32`, got `5`
+fn @f() {
+entry:
+    %a = sext.i64 5
+    ret
+}
+---
+// error: got 3 lanes, but `<4>i32` has 4
+fn @f() {
+entry:
+    %a = add.<4>i32 <1, 2, 3>, splat 0
+    ret
+}
+---
+// error: this operation has 2 results, but 1 is named
+fn @f() {
+entry:
+    %a = add.overflow.s.i32 1, 2
+    ret
+}
+---
+// error: the block already ended before this instruction
+fn @f() {
+entry:
+    ret
+    ret
+}
+---
+// error: `@g` is not a function
+var @g { zero 4 }
+fn @f() {
+entry:
+    call @g()
+    ret
+}
+---
+// error: `@g` is defined twice
+var @g { zero 4 }
+var @g { zero 4 }
+fn @f() {
+entry:
+    ret
+}
+---
+// error: an alignment must be a power of two
+fn @f() {
+entry:
+    %a = load.i32 null, align 3
+    ret
+}
+---
+// error: only pure operations can float
+fn @f() {
+floating:
+    %a = load.i32 null
+entry:
+    ret
+}
+---
+// error: this `{` is never closed
+fn @f() {
+entry:
+    ret
+---
+// error: unknown escape `\q`
+const @g { bytes "\q" }
+---
+// error: the parameters of the first block are those of the function
+fn @f() {
+entry(i32 %a):
+    ret
+}
+---
+// error: operand 2 has type `i64`, expected `i32`
+fn @f() {
+entry:
+    %a = add.i64 1, 2
+    %b = add.i32 1, %a
+    ret
+}
+---
+// error: operand `%b` is not defined on every path to this instruction
+fn @f() {
+entry:
+    br true, x, y
+x:
+    %b = add.i32 1, 2
+    br y
+y:
+    %c = add.i32 %b, 1
+    ret
+}
+---
+// error: operand `%b` is not defined on every path to this instruction
+fn @f() {
+entry:
+    %a = add.i32 %b, 1
+    %b = add.i32 1, 1
+    ret
+}
+---
+// error: does not end with `br`, `ret`
+fn @f() {
+entry:
+    %a = add.i32 1, 2
+}
+---
+// error: block `next` takes 1 arguments, but gets 0
+fn @f() {
+entry:
+    br next
+next(i32 %a):
+    ret
+}
+---
+// error: the first block cannot be a target
+fn @f() {
+entry:
+    br entry
+}
+---
+// error: the values do not match the results of the function
+fn @f() {
+entry:
+    ret i32 1
+}
+---
+// error: got 1 arguments, but the callee takes 0
+extern fn @g()
+fn @f() {
+entry:
+    call @g(i32 1)
+    ret
+}
+---
+// error: two cases have the same value
+fn @f() {
+entry:
+    switch.i8 1, a, 1: a, 1: a
+a:
+    ret
+}
+---
+// error: `i32` cannot become `i64` this way
+fn @f() {
+entry:
+    %a = trunc.i64 i32 1
+    ret
+}
+---
+// error: `<2>i32` cannot become `i32` this way
+fn @f() {
+entry:
+    %a = bitcast.i32 <2>i32 splat 1
+    ret
+}
+---
+// error: the width must be a multiple of 8
+fn @f() {
+entry:
+    %a = byteswap.i12 1
+    ret
+}
+---
+// error: the list needs one lane number
+fn @f() {
+entry:
+    %a = shuffle.<2>i32 <2>i32 splat 1, <2>i32 splat 2, [0, 4]
+    ret
+}
+---
+// error: a load cannot release
+fn @f() {
+entry:
+    %a = atomic.load.i32 null, release
+    ret
+}
+---
+// error: atomic accesses need a size of
+fn @f() {
+entry:
+    %a = atomic.load.f80 null, relaxed
+    ret
+}
+---
+// error: cannot use `conv(auto)`; give it `conv(c)`
+var @v align 8 { zero 8 }
+fn @g() {
+entry:
+    ret
+}
+fn @f() {
+entry:
+    store.ptr @g, @v
+    ret
+}
+---
+// error: the address of a thread-local global comes from `tls.addr`
+var threadlocal @v { zero 8 }
+fn @f() {
+entry:
+    %a = load.i8 @v
+    ret
+}
+---
+// error: the operand must be a stack slot
+fn @f() {
+entry:
+    lifetime.start null
+    ret
+}
+---
+// error: a tail call needs a callee with the same results
+fn @g() -> i32 {
+entry:
+    ret 1
+}
+fn @f() {
+entry:
+    ret.call @g()
+}
+---
+// error: the operation depends on itself
+fn @f() {
+floating:
+    %a = add.i32 %b, 1
+    %b = add.i32 %a, 1
+entry:
+    ret
+}
+---
+// error: no block sees all operands
+fn @f(i1 %x) {
+floating:
+    %a = add.i32 %b, %c
+entry:
+    br %x, l(1), r(2)
+l(i32 %b):
+    ret
+r(i32 %c):
+    ret
+}
+---
+// error: a `noreturn` function cannot return
+fn @f() noreturn {
+entry:
+    ret
+}
+---
+// error: `hidden` and `protected` need a symbol
+hidden var @g { zero 1 }
+---
+// error: each lane must take whole bytes
+fn @f() {
+entry:
+    %a = load.masked.<8>i1 null, splat true, poison
+    ret
+}
+---
+// error: a declaration must be `extern` or `weak extern`
+once extern fn @f()

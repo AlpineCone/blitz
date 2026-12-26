@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(Blitz VERSION 0.1.0 LANGUAGES CXX)
 
 option(BLITZ_BUILD_TESTS "Build the Blitz tests" ${PROJECT_IS_TOP_LEVEL})
+option(BLITZ_BUILD_TOOLS "Build the blitz command" ${PROJECT_IS_TOP_LEVEL})
 option(BLITZ_ENABLE_CHECKS "Check internal invariants at run time" OFF)
 option(BLITZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(BLITZ_SANITIZE "" CACHE STRING "Sanitizers to enable, such as address,undefined or thread")
@@ -30,6 +31,22 @@ add_library(blitz
     src/base/threadPool.cpp
     src/base/wideInt.cpp
     src/base/words.cpp
+    src/lil/builder.cpp
+    src/lil/controlFlow.cpp
+    src/lil/evaluate.cpp
+    src/lil/function.cpp
+    src/lil/functionParser.cpp
+    src/lil/interpreter.cpp
+    src/lil/lexer.cpp
+    src/lil/memory.cpp
+    src/lil/module.cpp
+    src/lil/moduleParser.cpp
+    src/lil/operandTypes.cpp
+    src/lil/operation.cpp
+    src/lil/printer.cpp
+    src/lil/tokenReader.cpp
+    src/lil/type.cpp
+    src/lil/verifier.cpp
     src/target/cpuFeatures.cpp
     src/target/dataLayout.cpp
     src/target/hostCpu.cpp
@@ -42,6 +59,10 @@ target_include_directories(blitz PUBLIC include PRIVATE src)
 target_compile_features(blitz PUBLIC cxx_std_23)
 target_compile_definitions(blitz PUBLIC BLITZ_ENABLE_CHECKS=$<BOOL:${BLITZ_ENABLE_CHECKS}>)
 target_link_libraries(blitz PUBLIC Threads::Threads PRIVATE blitzOptions)
+
+if(BLITZ_BUILD_TOOLS)
+    add_subdirectory(tools)
+endif()
 
 if(BLITZ_BUILD_TESTS)
     enable_testing()

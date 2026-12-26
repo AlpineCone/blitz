@@ -57,8 +57,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-19 clang-format-19 clang-tidy-19 ninja-build
       - name: Check formatting
-        run: find include src tests -name '*.[ch]pp' | xargs clang-format-19 --dry-run --Werror
+        run: find include src tests tools -name '*.[ch]pp' | xargs clang-format-19 --dry-run --Werror
       - name: Check naming and common mistakes
         run: |
           cmake --preset debug -DCMAKE_CXX_COMPILER=clang++-19
-          find src tests -name '*.cpp' | xargs -P4 -n1 clang-tidy-19 -p build/debug --quiet
+          find src tests tools -name '*.cpp' | xargs -P4 -n1 clang-tidy-19 -p build/debug --quiet
