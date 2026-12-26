@@ -84,11 +84,17 @@ public:
     // Places the label at the current position.
     void bind(Label label);
     void jump(Label label);
+    void loadLabelAddress(Register reg, Label label);
+    // Writes the distance from one label to another. Both must have a place.
+    void writeTableEntry(Label from, Label to);
     void jumpIf(Condition condition, Label label);
     [[nodiscard]] ShortJump jumpShort();
     [[nodiscard]] ShortJump jumpShortIf(Condition condition);
     void bind(ShortJump jump);
     void call(object::Symbol symbol);
+    // The address where the thread-local variables of the current thread end.
+    void loadThreadPointer(Register reg);
+    void addThreadOffset(Register reg, object::Symbol symbol);
     void jump(object::Symbol symbol);
 
     [[nodiscard]] std::size_t position() const { return code.size(); }

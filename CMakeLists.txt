@@ -20,8 +20,16 @@ find_package(Threads REQUIRED)
 include(cmake/BlitzOptions.cmake)
 
 add_library(blitz
+    src/backend/x86/callLayout.cpp
     src/backend/x86/encoder.cpp
+    src/backend/x86/fastControl.cpp
+    src/backend/x86/fastFloats.cpp
+    src/backend/x86/fastGenerator.cpp
+    src/backend/x86/fastIntegers.cpp
+    src/backend/x86/fastMemory.cpp
+    src/backend/x86/fastValues.cpp
     src/backend/x86/instruction.cpp
+    src/backend/x86/startup.cpp
     src/base/allocator.cpp
     src/base/arena.cpp
     src/base/assert.cpp
@@ -33,6 +41,11 @@ add_library(blitz
     src/base/threadPool.cpp
     src/base/wideInt.cpp
     src/base/words.cpp
+    src/codegen/backend.cpp
+    src/codegen/compile.cpp
+    src/codegen/livePlan.cpp
+    src/driver/build.cpp
+    src/driver/runtimeLibrary.cpp
     src/lil/builder.cpp
     src/lil/controlFlow.cpp
     src/lil/evaluate.cpp
@@ -49,6 +62,8 @@ add_library(blitz
     src/lil/tokenReader.cpp
     src/lil/type.cpp
     src/lil/verifier.cpp
+    src/link/linkExecutable.cpp
+    src/object/elf.cpp
     src/target/cpuFeatures.cpp
     src/target/dataLayout.cpp
     src/target/hostCpu.cpp

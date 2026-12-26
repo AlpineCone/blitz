@@ -96,6 +96,8 @@ enum class Form : std::uint8_t
     // Control flow and system
     Push,
     Pop,
+    PushRm,
+    PopRm,
     CallRm,
     JmpRm,
     Ret,
@@ -144,6 +146,7 @@ enum class Form : std::uint8_t
     X87LoadSingle,
     X87LoadDouble,
     X87LoadExtended,
+    X87AddSingle,   // Adds to the top of the stack.
     X87StoreSingle, // These store and pop.
     X87StoreDouble,
     X87StoreExtended,

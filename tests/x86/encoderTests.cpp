@@ -209,6 +209,7 @@ private:
         case Form::X87LoadSingle:
         case Form::X87LoadDouble:
         case Form::X87LoadExtended:
+        case Form::X87AddSingle:
         case Form::X87StoreSingle:
         case Form::X87StoreDouble:
         case Form::X87StoreExtended:

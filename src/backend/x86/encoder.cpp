@@ -400,6 +400,23 @@ void Encoder::jumpIf(Condition condition, Label label)
     writeDistance(label);
 }
 
+void Encoder::loadLabelAddress(Register reg, Label label)
+{
+    // Like an address relative to a symbol, but the distance is known in the end.
+    const unsigned number = encoding(reg);
+    std::uint8_t* out = code.start(LongestInstruction);
+    *out++ = static_cast<std::uint8_t>(0x48 | number >> 3 << 2);
+    *out++ = formInfo(Form::Lea).opcode;
+    *out++ = static_cast<std::uint8_t>((number & 7) << 3 | 5);
+    code.finish(out);
+    writeDistance(label);
+}
+
+void Encoder::writeTableEntry(Label from, Label to)
+{
+    code.finish(writeNumber(code.start(4), position(to) - position(from), 4));
+}
+
 ShortJump Encoder::jumpShort()
 {
     std::uint8_t* out = code.start(2);
@@ -439,6 +456,26 @@ void Encoder::branchToSymbol(std::uint8_t opcode, object::Symbol symbol)
 void Encoder::call(object::Symbol symbol)
 {
     branchToSymbol(0xe8, symbol);
+}
+
+void Encoder::loadThreadPointer(Register reg)
+{
+    // The first word behind the segment register fs holds the address.
+    std::uint8_t* out = code.start(1);
+    *out = 0x64;
+    code.finish(out + 1);
+    emit(Form::MovRegRm, Width::Bits64, reg, Address{});
+}
+
+void Encoder::addThreadOffset(Register reg, object::Symbol symbol)
+{
+    // Too large for one byte, so the encoder leaves room for four.
+    constexpr std::int64_t placeholder = 0x7fffffff;
+    emitImmediate(Form::AddRmImm, Width::Bits64, reg, placeholder);
+    code.write32(code.size() - 4, 0);
+    code.addRelocation({.offset = code.size() - 4,
+                        .symbol = symbol,
+                        .kind = object::RelocationKind::X86ThreadOffset32});
 }
 
 void Encoder::jump(object::Symbol symbol)

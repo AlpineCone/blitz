@@ -172,6 +172,8 @@ constexpr std::array<FormInfo, FormCount> Forms = []
 
     add(Entry(Form::Push, "push", Reg, 0x50).reading(64));
     add(Entry(Form::Pop, "pop", Reg, 0x58).reading(64));
+    add(Entry(Form::PushRm, "push", Rm, 0xff).extended(6).reading(64));
+    add(Entry(Form::PopRm, "pop", Rm, 0x8f).extended(0).reading(64));
     add(Entry(Form::CallRm, "call", Rm, 0xff).extended(2).reading(64));
     add(Entry(Form::JmpRm, "jmp", Rm, 0xff).extended(4).reading(64));
     add(Entry(Form::Ret, "ret", None, 0xc3));
@@ -262,6 +264,7 @@ constexpr std::array<FormInfo, FormCount> Forms = []
     addX87(Form::X87LoadSingle, "fld", 0xd9, 0, 32);
     addX87(Form::X87LoadDouble, "fld", 0xdd, 0, 64);
     addX87(Form::X87LoadExtended, "fld", 0xdb, 5, 80);
+    addX87(Form::X87AddSingle, "fadd", 0xd8, 0, 32);
     addX87(Form::X87StoreSingle, "fstp", 0xd9, 3, 32);
     addX87(Form::X87StoreDouble, "fstp", 0xdd, 3, 64);
     addX87(Form::X87StoreExtended, "fstp", 0xdb, 7, 80);

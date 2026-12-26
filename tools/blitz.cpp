@@ -1,10 +1,14 @@
 #include "blitz/base/diagnostics.hpp"
+#include "blitz/base/threadPool.hpp"
+#include "blitz/driver/build.hpp"
 #include "blitz/lil/interpreter.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -20,14 +24,28 @@ namespace blitz
 namespace
 {
 
-constexpr std::string_view Usage = "Usage:\n"
-                                   "  blitz check <file.lil>   Report every error in the file\n"
-                                   "  blitz format <file.lil>  Print the file in its usual form\n"
-                                   "  blitz run <file.lil>     Run `@main` in the interpreter\n";
-
 void write(std::FILE* stream, std::string_view text)
 {
     std::fwrite(text.data(), 1, text.size(), stream);
+}
+
+constexpr std::string_view Usage =
+    "Usage:\n"
+    "  blitz check <file.lil>              Report every error in the file\n"
+    "  blitz format <file.lil>             Print the file in its usual form\n"
+    "  blitz run <file.lil>                Run `@main` in the interpreter\n"
+    "  blitz build <file.lil> [options]    Make a static executable that starts with `@main`\n"
+    "\n"
+    "Options of `build`:\n"
+    "  -o <file>       Where to write the result\n"
+    "  -c              Make an object file for another linker\n"
+    "  --strip         Leave out the names of functions and variables\n"
+    "  --cpu <name>    Use newer processor features, such as `x86-64-v3` or `native`\n";
+
+int showUsage()
+{
+    write(stderr, Usage);
+    return 2;
 }
 
 int fail(std::string_view message)
@@ -145,18 +163,100 @@ int run(const lil::Module& module)
     return 0;
 }
 
+int build(const std::string& path, std::span<char* const> words)
+{
+    BuildOptions options;
+    bool makesObject = false;
+    std::string output;
+    std::string_view cpu;
+    for (std::size_t index = 0; index < words.size(); ++index)
+    {
+        const std::string_view word = words[index];
+        const bool hasNext = index + 1 < words.size();
+        if (word == "-c")
+        {
+            makesObject = true;
+        }
+        else if (word == "--strip")
+        {
+            options.strip = true;
+        }
+        else if (word == "-o" && hasNext)
+        {
+            output = words[++index];
+        }
+        else if (word == "--cpu" && hasNext)
+        {
+            cpu = words[++index];
+        }
+        else
+        {
+            return showUsage();
+        }
+    }
+    const std::unique_ptr<lil::Module> module = load(path);
+    if (module == nullptr)
+    {
+        return 1;
+    }
+    if (!cpu.empty())
+    {
+        const Result<CpuFeatures> features = CpuFeatures::parse(module->target().arch, cpu);
+        if (!features)
+        {
+            return fail(features.error().message);
+        }
+        options.features = *features;
+    }
+    if (output.empty())
+    {
+        output = std::filesystem::path(path).replace_extension(makesObject ? ".o" : "").string();
+    }
+    ThreadPool pool;
+    options.executor = &pool;
+    Diagnostics diagnostics;
+    const auto content = makesObject ? buildObject(*module, diagnostics, options)
+                                     : buildExecutable(*module, diagnostics, options);
+    for (const Diagnostic& diagnostic : diagnostics.take())
+    {
+        fail(diagnostic.message);
+    }
+    if (!content)
+    {
+        return 1;
+    }
+    std::ofstream stream(output, std::ios::binary);
+    std::ranges::copy(*content, std::ostreambuf_iterator<char>(stream));
+    stream.close();
+    if (!stream)
+    {
+        return fail(std::format("cannot write {}", output));
+    }
+    if (!makesObject)
+    {
+        using std::filesystem::perms;
+        std::error_code error;
+        std::filesystem::permissions(output,
+                                     perms::owner_exec | perms::group_exec | perms::others_exec,
+                                     std::filesystem::perm_options::add, error);
+        if (error)
+        {
+            return fail(std::format("cannot make {} executable", output));
+        }
+    }
+    return 0;
+}
+
 int start(std::span<char* const> arguments)
 {
-    if (arguments.size() != 3)
+    const std::string_view command = arguments.size() > 1 ? arguments[1] : "";
+    if (command == "build" && arguments.size() > 2)
     {
-        write(stderr, Usage);
-        return 2;
+        return build(arguments[2], arguments.subspan(3));
     }
-    const std::string_view command = arguments[1];
-    if (command != "check" && command != "format" && command != "run")
+    if (arguments.size() != 3 || (command != "check" && command != "format" && command != "run"))
     {
-        write(stderr, Usage);
-        return 2;
+        return showUsage();
     }
     const std::unique_ptr<lil::Module> module = load(arguments[2]);
     if (module == nullptr)
