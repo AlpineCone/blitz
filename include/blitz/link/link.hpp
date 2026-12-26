@@ -68,6 +68,8 @@ struct LinkOptions
     std::uint64_t largestFile = std::uint64_t{1} << 36; // Making a larger one is an error.
     // Runs the work on several threads. The result does not depend on it.
     Executor* executor = nullptr;
+    // Gets the paths of all files that the linker reads, also of those it finds in folders.
+    std::vector<std::string>* readPaths = nullptr;
 };
 
 // Joins the inputs into one ELF file. Returns nothing after reporting an error, such as a

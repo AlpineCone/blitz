@@ -253,7 +253,7 @@ void VersionNeeds::measure(Link& link)
         const auto& library = static_cast<const SharedFile&>(*symbol->file);
         const std::uint16_t version = library.versionOf(symbol->index);
         if (version > elf::GlobalVersion && version < library.versionNames.size() &&
-            link.neededVersions.try_emplace({&library, version}, 0).second)
+            link.neededVersions.try_emplace({&library, version}, std::uint16_t{0}).second)
         {
             std::ranges::find(needs, &library, [](const auto& need)
             {

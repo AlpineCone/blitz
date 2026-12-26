@@ -12,8 +12,8 @@
 #include <format>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +46,7 @@ enum class Action : std::uint8_t
     SearchPath,
     SystemRoot,
     VersionScript,
+    DependencyFile,
     ImageBase,
     Machine,
     Keyword, // `-z word`
@@ -103,6 +104,7 @@ constexpr auto Options = std::to_array<Option>({
     {"rpath-link", Action::IgnoreValue, true},
     {"sysroot", Action::SystemRoot, true},
     {"version-script", Action::VersionScript, true},
+    {"dependency-file", Action::DependencyFile, true},
     {"image-base", Action::ImageBase, true},
     {"Ttext-segment", Action::ImageBase, true},
     {"shared", Action::Shared},
@@ -222,6 +224,18 @@ constexpr auto Letters = std::to_array<Option>({
     {")", Action::Ignore},
 });
 
+[[nodiscard]] const Option* findOption(std::span<const Option> options, std::string_view name)
+{
+    for (const Option& option : options)
+    {
+        if (option.name == name)
+        {
+            return &option;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] std::optional<std::string> readText(const std::string& path)
 {
     std::ifstream stream(path, std::ios::binary);
@@ -275,6 +289,24 @@ constexpr auto Letters = std::to_array<Option>({
         words.push_back(word);
     }
     return words;
+}
+
+[[nodiscard]] std::string escapeForMake(std::string_view path)
+{
+    std::string result;
+    for (const char character : path)
+    {
+        if (character == ' ' || character == '#')
+        {
+            result += '\\';
+        }
+        else if (character == '$')
+        {
+            result += '$';
+        }
+        result += character;
+    }
+    return result;
 }
 
 class CommandLine
@@ -340,11 +372,11 @@ private:
             value = name.substr(mark + 1);
             name = name.substr(0, mark);
         }
-        const auto* option = std::ranges::find(Options, name, &Option::name);
-        if (option == Options.end() && !word.starts_with("--"))
+        const Option* option = findOption(Options, name);
+        if (option == nullptr && !word.starts_with("--"))
         {
-            option = std::ranges::find(Letters, std::string_view(word).substr(1, 1), &Option::name);
-            if (option == Letters.end() || (!option->hasValue && word.size() > 2))
+            option = findOption(Letters, std::string_view(word).substr(1, 1));
+            if (option == nullptr || (!option->hasValue && word.size() > 2))
             {
                 fail(std::format("the option {} is not known", word));
                 return false;
@@ -352,7 +384,7 @@ private:
             value =
                 option->hasValue && word.size() > 2 ? std::optional(word.substr(2)) : std::nullopt;
         }
-        else if (option == Options.end())
+        else if (option == nullptr)
         {
             fail(std::format("the option {} is not known", word));
             return false;
@@ -417,6 +449,9 @@ private:
             break;
         case Action::VersionScript:
             return readVersionScript(value);
+        case Action::DependencyFile:
+            dependencyFile = value;
+            break;
         case Action::ImageBase:
             return readImageBase(value);
         case Action::Machine:
@@ -558,6 +593,7 @@ private:
             return false;
         }
         options.versionScript = *text;
+        readPaths.push_back(path);
         return true;
     }
 
@@ -598,13 +634,37 @@ private:
         {
             options.executor = &pool.emplace();
         }
+        options.readPaths = &readPaths;
         Diagnostics diagnostics;
         const bool isFine = link::linkToFile(inputs, options, output, diagnostics);
         for (const Diagnostic& diagnostic : diagnostics.take())
         {
             fail(diagnostic.message);
         }
-        return isFine ? 0 : 1;
+        return isFine && writeDependencies() ? 0 : 1;
+    }
+
+    // Tells build systems which files the output depends on, as a rule for `make`.
+    [[nodiscard]] bool writeDependencies() const
+    {
+        if (dependencyFile.empty())
+        {
+            return true;
+        }
+        const std::set<std::string> paths(readPaths.begin(), readPaths.end());
+        std::string text = escapeForMake(output) + ":";
+        for (const std::string& path : paths)
+        {
+            text += " \\\n  " + escapeForMake(path);
+        }
+        text += '\n';
+        // Without these rules, `make` stops when one of the files does not exist any more.
+        for (const std::string& path : paths)
+        {
+            text += std::format("\n{}:\n", escapeForMake(path));
+        }
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(text.data());
+        return writeFile(dependencyFile, {bytes, text.size()}, /*isProgram=*/false);
     }
 
     std::vector<std::string> words;
@@ -614,6 +674,8 @@ private:
     std::vector<LinkInput> savedStyles;
     std::vector<LinkInput> inputs;
     std::string output = "a.out";
+    std::string dependencyFile;
+    std::vector<std::string> readPaths;
     bool isStatic = false;
     bool hasNoInterpreter = false;
     bool usesThreads = true;

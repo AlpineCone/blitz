@@ -542,6 +542,10 @@ bool SharedFile::read(Problems& problems, SymbolTable& table, elf::Machine machi
             versionNames.resize(std::max(versionNames.size(), versionNumber + 1));
             versionNames[versionNumber] =
                 textAt(reinterpret_cast<const elf::VersionName*>(bytes->data() + place)->name);
+            if (item.next == 0)
+            {
+                break;
+            }
             offset += item.next;
         }
     }

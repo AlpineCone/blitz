@@ -241,7 +241,7 @@ private:
             return order;
         }
     }
-    return groups.size();
+    return static_cast<std::uint32_t>(groups.size());
 }
 
 } // namespace

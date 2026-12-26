@@ -12,6 +12,8 @@
 #include "support/test.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <memory>
 #include <span>
@@ -325,6 +327,28 @@ const TestCase Archives("Link: programs take what they need from archives", [](T
                      std::string("cannot read nowhere/missing.o\n"));
     test.expectEqual(link({{.name = "missing", .isLibrary = true}}).errors,
                      std::string("cannot find the library `missing`\n"));
+});
+
+const TestCase ReadPaths("Link: the caller learns which files the linker read", [](Test& test)
+{
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "blitzReadPaths";
+    std::filesystem::create_directories(folder);
+    const std::vector<std::uint8_t> content =
+        makeArchive({{"two.o", compileFile(test, DefinesTwo)}});
+    const std::string path = folder.generic_string() + "/libtwo.a";
+    std::ofstream(path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(content.data()),
+               static_cast<std::streamsize>(content.size()));
+    std::vector<std::string> paths;
+    Diagnostics diagnostics;
+    const std::vector<link::LinkInput> inputs = {{.name = "two", .isLibrary = true}};
+    static_cast<void>(link::link(inputs,
+                                 {.output = link::OutputKind::SharedLibrary,
+                                  .libraryFolders = {"nowhere", folder.generic_string()},
+                                  .readPaths = &paths},
+                                 diagnostics));
+    test.expectEqual(paths, std::vector{path});
+    std::filesystem::remove_all(folder);
 });
 
 const TestCase Inputs("Link: programs use object files of other tools", [](Test& test)

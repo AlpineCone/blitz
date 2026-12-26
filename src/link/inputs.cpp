@@ -188,6 +188,10 @@ std::optional<InputCollector::Bytes> InputCollector::open(const std::string& pat
     {
         return std::nullopt;
     }
+    if (link.options.readPaths != nullptr)
+    {
+        link.options.readPaths->push_back(path);
+    }
     files.push_back(std::move(*file));
     return files.back().bytes();
 }
