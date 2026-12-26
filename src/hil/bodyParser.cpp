@@ -26,8 +26,9 @@ Node BodyParser::errorHere(std::string message)
 
 BodyParser::Nesting::Nesting(BodyParser& owner) : parser(owner)
 {
-    // Each level needs some space on the stack.
-    constexpr std::uint32_t limit = 1000;
+    // Each level needs some space on the stack. Parentheses and blocks with a statement in front
+    // take up two.
+    constexpr std::uint32_t limit = 2000;
     ++parser.depth;
     if (parser.depth > limit)
     {

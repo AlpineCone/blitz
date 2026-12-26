@@ -12,93 +12,162 @@ std::uint32_t integerBits(const Module& module, Type type)
 namespace
 {
 
-// `steps` limits the work, because constants can depend on each other in a circle.
-std::optional<WideInt> evaluate(const Module& module, const Body& owner, Node node,
-                                std::uint32_t& steps)
+std::optional<WideInt> convert(const Module& module, Conversion conversion, Type from, Type to,
+                               const WideInt& value)
 {
-    if (steps == 0)
+    const TypeTable& types = module.types;
+    if (!types.isInteger(to) || !types.isInteger(from))
     {
         return std::nullopt;
     }
-    --steps;
-    const TypeTable& types = module.types;
-    const Type type = owner.type(node);
-    switch (owner.kind(node))
+    const std::uint32_t bits = integerBits(module, to);
+    const bool isKept =
+        conversion != Conversion::As ||
+        (types.signedness(to) == Signedness::Unsigned
+             ? value.activeBits() <= bits &&
+                   (types.signedness(from) == Signedness::Unsigned || !value.isNegative())
+             : (types.signedness(from) == Signedness::Signed ? value.signedBits()
+                                                             : value.activeBits() + 1) <= bits);
+    return isKept ? std::optional(value.resize(bits, types.signedness(from))) : std::nullopt;
+}
+
+std::optional<WideInt> calculate(BinaryOperator operation, Signedness signedness,
+                                 const WideInt& left, const WideInt& right)
+{
+    if (left.width() != right.width())
     {
-    case NodeKind::Integer:
-        return owner.integer(node);
-    case NodeKind::Bool:
-        return WideInt(1, owner.data(node).number);
-    case NodeKind::Global:
-    {
-        const Global& global = *module.global(owner.symbol(node));
-        return global.isConst && global.body.root.isValid()
-                   ? evaluate(module, global.body, global.body.root, steps)
-                   : std::nullopt;
+        return std::nullopt;
     }
-    case NodeKind::Convert:
+    switch (operation)
     {
-        const auto value = evaluate(module, owner, owner.child(node, 0), steps);
-        const Type from = owner.type(owner.child(node, 0));
-        if (!value || !types.isInteger(type) || !types.isInteger(from))
-        {
-            return std::nullopt;
-        }
-        const std::uint32_t bits = integerBits(module, type);
-        const bool isKept =
-            owner.data(node).detailAs<Conversion>() != Conversion::As ||
-            (types.signedness(type) == Signedness::Unsigned
-                 ? value->activeBits() <= bits &&
-                       (types.signedness(from) == Signedness::Unsigned || !value->isNegative())
-                 : (types.signedness(from) == Signedness::Signed
-                        ? value->signedBits()
-                        : value->activeBits() + 1) <= bits);
-        return isKept ? std::optional(value->resize(bits, types.signedness(from))) : std::nullopt;
-    }
-    case NodeKind::Binary:
-    {
-        const auto left = evaluate(module, owner, owner.child(node, 0), steps);
-        const auto right = evaluate(module, owner, owner.child(node, 1), steps);
-        if (!left || !right || left->width() != right->width() || !types.isInteger(type))
-        {
-            return std::nullopt;
-        }
-        const Signedness signedness = types.signedness(type);
-        switch (owner.data(node).detailAs<BinaryOperator>())
-        {
-        case BinaryOperator::Add:
-            return *left + *right;
-        case BinaryOperator::Subtract:
-            return *left - *right;
-        case BinaryOperator::Multiply:
-            return *left * *right;
-        case BinaryOperator::Divide:
-            return right->isZero() ? std::nullopt
-                                   : std::optional(left->divide(*right, signedness).quotient);
-        case BinaryOperator::Remainder:
-            return right->isZero() ? std::nullopt
-                                   : std::optional(left->divide(*right, signedness).remainder);
-        case BinaryOperator::And:
-            return *left & *right;
-        case BinaryOperator::Or:
-            return *left | *right;
-        case BinaryOperator::Xor:
-            return *left ^ *right;
-        default:
-            return std::nullopt;
-        }
-    }
+    case BinaryOperator::Add:
+        return left + right;
+    case BinaryOperator::Subtract:
+        return left - right;
+    case BinaryOperator::Multiply:
+        return left * right;
+    case BinaryOperator::Divide:
+        return right.isZero() ? std::nullopt
+                              : std::optional(left.divide(right, signedness).quotient);
+    case BinaryOperator::Remainder:
+        return right.isZero() ? std::nullopt
+                              : std::optional(left.divide(right, signedness).remainder);
+    case BinaryOperator::And:
+        return left & right;
+    case BinaryOperator::Or:
+        return left | right;
+    case BinaryOperator::Xor:
+        return left ^ right;
     default:
         return std::nullopt;
     }
+}
+
+struct Part
+{
+    const Body* owner;
+    Node node;
+};
+
+// Lists the parts of a calculation, each one before its operands. This doesn't use recursion,
+// because a constant can be the start of a long chain of other constants.
+bool collectParts(const Module& module, SmallVector<Part, 8>& parts)
+{
+    // Constants can depend on each other in a circle.
+    constexpr std::size_t limit = 10000;
+    SmallVector<Part, 8> open;
+    open.push(parts[0]);
+    parts.clear();
+    while (!open.empty())
+    {
+        const Part part = open.back();
+        open.truncate(open.size() - 1);
+        parts.push(part);
+        if (parts.size() > limit)
+        {
+            return false;
+        }
+        switch (part.owner->kind(part.node))
+        {
+        case NodeKind::Integer:
+        case NodeKind::Bool:
+            break;
+        case NodeKind::Global:
+        {
+            const Global& global = *module.global(part.owner->symbol(part.node));
+            if (!global.isConst || !global.body.root.isValid())
+            {
+                return false;
+            }
+            open.push({&global.body, global.body.root});
+            break;
+        }
+        case NodeKind::Convert:
+        case NodeKind::Binary:
+            for (const Node child : part.owner->children(part.node))
+            {
+                open.push({part.owner, child});
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
 
 std::optional<WideInt> constantInteger(const Module& module, const Body& owner, Node node)
 {
-    std::uint32_t steps = 1000;
-    return evaluate(module, owner, node, steps);
+    SmallVector<Part, 8> parts;
+    parts.push({&owner, node});
+    if (!collectParts(module, parts))
+    {
+        return std::nullopt;
+    }
+    SmallVector<WideInt, 4> values;
+    for (std::size_t index = parts.size(); index != 0; --index)
+    {
+        const Body& body = *parts[index - 1].owner;
+        const Node part = parts[index - 1].node;
+        const Type type = body.type(part);
+        std::optional<WideInt> value;
+        switch (body.kind(part))
+        {
+        case NodeKind::Integer:
+            value = body.integer(part);
+            break;
+        case NodeKind::Bool:
+            value = WideInt(1, body.data(part).number);
+            break;
+        case NodeKind::Global:
+            continue;
+        case NodeKind::Convert:
+            value = convert(module, body.data(part).detailAs<Conversion>(),
+                            body.type(body.child(part, 0)), type, values.back());
+            values.truncate(values.size() - 1);
+            break;
+        default:
+        {
+            const WideInt right = values.back();
+            values.truncate(values.size() - 1);
+            if (module.types.isInteger(type))
+            {
+                value = calculate(body.data(part).detailAs<BinaryOperator>(),
+                                  module.types.signedness(type), values.back(), right);
+            }
+            values.truncate(values.size() - 1);
+            break;
+        }
+        }
+        if (!value)
+        {
+            return std::nullopt;
+        }
+        values.push(*value);
+    }
+    return values.back();
 }
 
 } // namespace blitz::hil

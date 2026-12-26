@@ -135,6 +135,61 @@ const TestCase Programs("HIL: programs end as their comments say", [](Test& test
     }
 });
 
+std::string repeat(std::string_view text, std::size_t count)
+{
+    std::string result;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        result += text;
+    }
+    return result;
+}
+
+// Windows gives a program only one megabyte of stack.
+const TestCase Nesting("HIL: deep nesting is no problem up to the limit", [](Test& test)
+{
+    const auto value = [](std::string_view left, std::string_view right, std::size_t count)
+    {
+        return std::format("i32 same(i32 a) {{ return a; }} export i32 f() {{ return {}1{}; }}\n",
+                           repeat(left, count), repeat(right, count));
+    };
+    const auto block = [](std::string_view left, std::string_view right, std::size_t count)
+    {
+        return std::format("export i32 f() {{ i32 a = 1; {}{{}}{} return 1; }}\n",
+                           repeat(left, count), repeat(right, count));
+    };
+    std::string constants = "const usize c0 = 1;\n";
+    for (int index = 1; index < 400; ++index)
+    {
+        constants += std::format("const usize c{} = c{} + 1;\n", index, index - 1);
+    }
+    constants += "export i32 f() { [c399]i32 a = {}; a[399] = 1; return a[399]; }\n";
+    const std::string programs[] = {
+        value("(", ")", 990),
+        value("same(", ")", 990),
+        value("-", "", 990),
+        value("", " + 1 - 1", 1900),
+        block("{", "}", 990),
+        block("if (a == 1) {", "}", 990),
+        block("if (a == 0) {} else ", "", 990),
+        std::format("void g({}i32 a) {{}} export i32 f() {{ return 1; }}\n", repeat("*", 990)),
+        constants,
+    };
+    for (std::size_t index = 0; index < std::size(programs); ++index)
+    {
+        const std::string name = std::format("program {}", index);
+        const Loaded loaded = load(programs[index]);
+        if (test.expectEqual(loaded.errors, std::string(), name))
+        {
+            checkPrinting(test, loaded, name);
+            lil::Interpreter interpreter(*loaded.lil);
+            test.expectEqual(describeOutcome(interpreter.call(loaded.lil->find("f"), {})),
+                             std::string("i32 1"), name);
+        }
+    }
+    test.expect(load(value("(", ")", 5000)).errors.contains("nested too deeply"));
+});
+
 const TestCase Errors("HIL: wrong programs give clear errors", [](Test& test)
 {
     for (const std::filesystem::path& path :

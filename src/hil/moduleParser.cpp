@@ -1,3 +1,4 @@
+#include "base/deepStack.hpp"
 #include "blitz/base/hashMap.hpp"
 #include "blitz/hil/text.hpp"
 #include "hil/bodyParser.hpp"
@@ -842,7 +843,10 @@ private:
 std::unique_ptr<Module> parse(const SourceManager& sources, SourceFile file, const Target& target,
                               Diagnostics& diagnostics)
 {
-    return ModuleParser(sources, file, target, diagnostics).parse();
+    // How deep the text is nested only turns out while reading it.
+    std::unique_ptr<Module> module;
+    runOnDeepStack([&] { module = ModuleParser(sources, file, target, diagnostics).parse(); });
+    return module;
 }
 
 } // namespace blitz::hil

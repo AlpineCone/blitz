@@ -80,4 +80,15 @@ Type Module::findType(std::string_view typeName) const
     return type != nullptr ? *type : Type();
 }
 
+std::uint32_t Module::depth() const
+{
+    std::uint32_t deepest = 0;
+    for (const Entry& entry : entries)
+    {
+        const Body& body = entry.function != nullptr ? entry.function->body : entry.global->body;
+        deepest = std::max(deepest, body.depth());
+    }
+    return deepest;
+}
+
 } // namespace blitz::hil

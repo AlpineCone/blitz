@@ -78,6 +78,9 @@ public:
 
     [[nodiscard]] std::size_t loopCount() const { return loops.size(); }
 
+    // How many levels of nodes are inside each other.
+    [[nodiscard]] std::uint32_t depth() const { return root.isValid() ? data(root).depth : 0; }
+
     // Whether something went wrong when it was built.
     [[nodiscard]] bool hasErrors() const { return isBroken; }
 
@@ -173,6 +176,9 @@ public:
     {
         return entries[symbol.index()].global.get();
     }
+
+    // How many levels of nodes are inside each other, in the deepest body.
+    [[nodiscard]] std::uint32_t depth() const;
 
     [[nodiscard]] std::string_view text(Name item) const { return names.text(item); }
 

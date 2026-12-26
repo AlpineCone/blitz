@@ -1,3 +1,4 @@
+#include "base/deepStack.hpp"
 #include "blitz/hil/text.hpp"
 #include "hil/bodyPrinter.hpp"
 #include "types/names.hpp"
@@ -231,7 +232,10 @@ private:
 
 std::string print(const Module& module)
 {
-    return ModulePrinter(module).print();
+    // Types can be nested deeply too.
+    std::string text;
+    runOnDeepStack([&] { text = ModulePrinter(module).print(); });
+    return text;
 }
 
 } // namespace blitz::hil

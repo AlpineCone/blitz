@@ -34,6 +34,7 @@ add_library(blitz
     src/base/arena.cpp
     src/base/assert.cpp
     src/base/decimal.cpp
+    src/base/deepStack.cpp
     src/base/diagnostics.cpp
     src/base/executableMemory.cpp
     src/base/floatValue.cpp

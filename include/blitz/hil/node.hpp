@@ -199,7 +199,8 @@ struct NodeData
 {
     NodeKind kind = NodeKind::Invalid;
     std::uint8_t detail = 0;
-    Type type = {}; // Invalid for literals that have no type yet, and after errors.
+    std::uint16_t depth = 1; // The levels of nodes below it and itself, up to the largest number.
+    Type type = {};          // Invalid for literals that have no type yet, and after errors.
     std::uint32_t firstChild = 0;
     std::uint32_t childCount = 0;
     std::uint64_t number = 0;

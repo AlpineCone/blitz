@@ -1,5 +1,6 @@
 #include "hil/moduleLowering.hpp"
 
+#include "base/deepStack.hpp"
 #include "blitz/hil/lower.hpp"
 #include "blitz/hil/verifier.hpp"
 #include "hil/functionLowering.hpp"
@@ -177,8 +178,11 @@ lil::Symbol ModuleLowering::addInitializer(Symbol symbol)
     return function.symbol();
 }
 
-std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostics,
-                                   const LowerOptions& options)
+namespace
+{
+
+std::unique_ptr<lil::Module> lowerSymbols(const Module& module, Diagnostics& diagnostics,
+                                          const LowerOptions& options)
 {
     const std::size_t errors = diagnostics.errorCount();
     const auto values = computeInitialValues(module, options.stepLimit, diagnostics);
@@ -196,6 +200,16 @@ std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostic
         }
     }
     return diagnostics.errorCount() == errors ? std::move(lowering.result) : nullptr;
+}
+
+} // namespace
+
+std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostics,
+                                   const LowerOptions& options)
+{
+    std::unique_ptr<lil::Module> result;
+    runNested(module.depth(), [&] { result = lowerSymbols(module, diagnostics, options); });
+    return result;
 }
 
 std::unique_ptr<lil::Module> verifyAndLower(const Module& module, Diagnostics& diagnostics,

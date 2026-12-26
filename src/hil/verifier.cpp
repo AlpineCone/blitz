@@ -1,5 +1,7 @@
 #include "blitz/hil/verifier.hpp"
 
+#include "base/deepStack.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <format>
@@ -526,7 +528,7 @@ bool hasEffect(const NodeData& node)
 // needs some space on the stack for each level.
 bool verifyShape(const Module& module, Symbol symbol, const Body& body, Diagnostics& diagnostics)
 {
-    constexpr std::uint32_t limit = 2000;
+    constexpr std::uint32_t limit = 4000;
     const auto fail = [&](Node node, const std::string& message)
     {
         report(module, symbol, body.location(node), message, diagnostics);
@@ -572,9 +574,7 @@ bool verifyShape(const Module& module, Symbol symbol, const Body& body, Diagnost
     return true;
 }
 
-} // namespace
-
-bool verify(const Module& module, Diagnostics& diagnostics)
+bool verifySymbols(const Module& module, Diagnostics& diagnostics)
 {
     const std::size_t errors = diagnostics.errorCount();
     bool isValid = true;
@@ -610,6 +610,15 @@ bool verify(const Module& module, Diagnostics& diagnostics)
         }
     }
     return isValid && diagnostics.errorCount() == errors;
+}
+
+} // namespace
+
+bool verify(const Module& module, Diagnostics& diagnostics)
+{
+    bool isValid = false;
+    runNested(module.depth(), [&] { isValid = verifySymbols(module, diagnostics); });
+    return isValid;
 }
 
 } // namespace blitz::hil

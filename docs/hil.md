@@ -249,7 +249,7 @@ The rules of [LIL](lil.md#undefined-behavior) apply. In HIL, only these can brea
 
 ## Limits
 
-A file can be up to 4 GiB. Parentheses, blocks and types can be nested 1000 levels deep, and the longest chain of operations in one expression, or of `else if`, can have 2000 parts.
+A file can be up to 4 GiB. Parentheses, blocks and types can be nested 1000 levels deep, and the longest chain of operations in one expression, or of `else if`, can have 4000 parts.
 
 ## Not supported yet
 

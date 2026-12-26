@@ -52,9 +52,16 @@ Node NodeBuilder::addList(NodeKind kind, Type type, std::span<const Node> childr
                           std::uint64_t number, std::uint8_t detail)
 {
     body.isBroken |= kind == NodeKind::Invalid;
+    std::uint16_t depth = 0;
+    for (const Node child : children)
+    {
+        depth = std::max(depth, body.data(child).depth);
+    }
+    depth = depth == std::numeric_limits<std::uint16_t>::max() ? depth : depth + 1;
     const Node node(body.nodes.size());
     body.nodes.push({.kind = kind,
                      .detail = detail,
+                     .depth = depth,
                      .type = type,
                      .firstChild = static_cast<std::uint32_t>(body.pool.size()),
                      .childCount = static_cast<std::uint32_t>(children.size()),
