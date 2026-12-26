@@ -155,7 +155,8 @@ SplitSignature splitSignature(const lil::Signature& signature, const Target& tar
     split.resultSize = memory.size;
     const std::size_t floats = countFloats(results);
     split.hasResultsInMemory |=
-        hasSplitResult && (floats > MostResults || results.size() - floats > MostResults);
+        hasSplitResult && (floats > MostResults || results.size() - floats > MostResults ||
+                           std::ranges::count(results, Type::floatingPoint(FloatKind::F80)) > 1);
     ArgumentCounter registers(target);
     if (split.hasResultsInMemory)
     {

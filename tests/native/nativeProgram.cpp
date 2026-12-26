@@ -64,7 +64,13 @@ void addMain(Module& module, std::span<const TestCall> calls)
             const std::uint64_t bits = call.arguments[index];
             const Type integer = Type::integer(type.elementBits(64));
             // Fills wide numbers with different words.
-            const std::uint64_t words[] = {bits, bits * 0x9e3779b97f4a7c15, ~bits, bits >> 7};
+            std::uint64_t words[] = {bits, bits * 0x9e3779b97f4a7c15, ~bits, bits >> 7};
+            if (type.holdsFloats() && type.floatKind() == FloatKind::F80)
+            {
+                // Processors reject numbers without the leading one.
+                words[0] |= std::uint64_t{1} << 63;
+                words[1] |= 1;
+            }
             const WideInt value =
                 WideInt(256, words).resize(integer.intWidth(), Signedness::Signed);
             const Value single =

@@ -34,6 +34,11 @@ bool hasDoubleFma(const CpuFeatures& features)
 
 bool Legalizer::isNeeded(const lil::Function& function, const CpuFeatures& features)
 {
+    // A function that ends with another call has no values for its results.
+    if (std::ranges::any_of(function.signature().results, isSplit))
+    {
+        return true;
+    }
     for (std::size_t index = 0; index < function.valueCapacity(); ++index)
     {
         if (isSplit(function.type(lil::Value(index))))
@@ -41,14 +46,13 @@ bool Legalizer::isNeeded(const lil::Function& function, const CpuFeatures& featu
             return true;
         }
     }
-    if (!hasDoubleFma(features))
+    const bool hasFma = hasDoubleFma(features);
+    for (std::size_t index = 0; index < function.instructionCapacity(); ++index)
     {
-        for (std::size_t index = 0; index < function.instructionCapacity(); ++index)
+        const lil::InstructionInfo& info = function.info(lil::Instruction(index));
+        if (info.opcode == lil::Opcode::VScale || (!hasFma && isDoubleFma(info)))
         {
-            if (isDoubleFma(function.info(lil::Instruction(index))))
-            {
-                return true;
-            }
+            return true;
         }
     }
     return false;

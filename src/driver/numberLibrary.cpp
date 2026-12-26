@@ -18,6 +18,7 @@ namespace
 using object::Object;
 
 constexpr std::string_view RuntimePrefix = "__blitz_";
+constexpr std::string_view PrivatePrefix = "__blitz_private_";
 
 bool isNumberFunction(std::string_view name)
 {
@@ -62,10 +63,11 @@ Object compileNumbers(const Target& target, const codegen::CompileOptions& optio
     }
     for (object::SymbolData& symbol : result->symbols)
     {
-        // Functions that only the library uses must not meet others of the same name.
+        // Functions that only the library uses must not meet others of the same name, such as
+        // `multiply` and `__blitz_multiply`.
         if (!symbol.name.starts_with(RuntimePrefix))
         {
-            symbol.name = std::string(RuntimePrefix) + symbol.name;
+            symbol.name = std::string(PrivatePrefix) + symbol.name;
         }
     }
     return std::move(*result);
