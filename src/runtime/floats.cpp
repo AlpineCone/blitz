@@ -3,6 +3,7 @@
 namespace blitz
 {
 
+// In two pieces, because Visual Studio allows only 16 KB in each.
 const std::string_view FloatLibrary = R"(
 // Floats of all formats, as bits at the bottom of a `u128`. Results are rounded to the nearest
 // value, and to the even one if two are equally near.
@@ -244,7 +245,8 @@ export u128 __blitz_floatDivide(u64 kind, u128 a, u128 b) {
     return pack(format, isNegative, exponent, quotient, hasRest);
 }
 
-// The exact remainder, with the sign of the dividend.
+)"
+                                      R"(// The exact remainder, with the sign of the dividend.
 export u128 __blitz_floatRemainder(u64 kind, u128 a, u128 b) {
     const *const Format format = &formats[kind];
     const Number left = unpack(format, a);
