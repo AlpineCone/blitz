@@ -46,6 +46,20 @@ add_library(blitz
     src/codegen/livePlan.cpp
     src/driver/build.cpp
     src/driver/runtimeLibrary.cpp
+    src/hil/bodyParser.cpp
+    src/hil/bodyPrinter.cpp
+    src/hil/builtins.cpp
+    src/hil/expressionParser.cpp
+    src/hil/expressions.cpp
+    src/hil/lexer.cpp
+    src/hil/literals.cpp
+    src/hil/module.cpp
+    src/hil/moduleParser.cpp
+    src/hil/printer.cpp
+    src/hil/statementParser.cpp
+    src/hil/statements.cpp
+    src/hil/tokenCursor.cpp
+    src/hil/typeParser.cpp
     src/lil/builder.cpp
     src/lil/controlFlow.cpp
     src/lil/evaluate.cpp
@@ -68,6 +82,7 @@ add_library(blitz
     src/target/dataLayout.cpp
     src/target/hostCpu.cpp
     src/target/target.cpp
+    src/types/names.cpp
     src/types/typeLayout.cpp
     src/types/typeTable.cpp
 )

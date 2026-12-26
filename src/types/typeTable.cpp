@@ -1,5 +1,7 @@
 #include "blitz/types/typeTable.hpp"
 
+#include "types/names.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -349,7 +351,7 @@ void TypeTable::append(std::string& text, Type type) const
     case TypeKind::Enum:
     case TypeKind::Variant:
     case TypeKind::ErrorSet:
-        text += names->text(name(type));
+        text += quoteName(names->text(name(type)));
         return;
     }
 }

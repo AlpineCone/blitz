@@ -1,6 +1,7 @@
 #include "blitz/base/diagnostics.hpp"
 #include "blitz/base/threadPool.hpp"
 #include "blitz/driver/build.hpp"
+#include "blitz/hil/text.hpp"
 #include "blitz/lil/interpreter.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
@@ -271,6 +272,26 @@ int build(const std::string& path, std::span<char* const> words)
 int start(std::span<char* const> arguments)
 {
     const std::string_view command = arguments.size() > 1 ? arguments[1] : "";
+    if (command == "hformat")
+    {
+        std::ifstream stream(arguments[2], std::ios::binary);
+        SourceManager sources;
+        const SourceFile file =
+            sources.addFile(arguments[2], std::string(std::istreambuf_iterator<char>(stream),
+                                                      std::istreambuf_iterator<char>()));
+        Diagnostics diagnostics;
+        const auto module = hil::parse(sources, file, Target::host(), diagnostics);
+        for (const Diagnostic& diagnostic : diagnostics.take())
+        {
+            write(stderr, formatDiagnostic(diagnostic, sources));
+        }
+        if (module == nullptr)
+        {
+            return 1;
+        }
+        write(stdout, hil::print(*module));
+        return 0;
+    }
     if (command == "build" && arguments.size() > 2)
     {
         return build(arguments[2], arguments.subspan(3));
