@@ -274,6 +274,21 @@ std::optional<FloatValue> Function::constantFloat(Value value) const
     return FloatValue::fromBits(type(value).floatKind(), *bits);
 }
 
+std::optional<std::uint64_t> Function::constantWord(Value value) const
+{
+    const ValueData& constant = data(value);
+    if (constant.kind == ValueKind::Poison)
+    {
+        return 0;
+    }
+    if (constant.kind != ValueKind::Bits)
+    {
+        return std::nullopt;
+    }
+    const std::span<const std::uint64_t> content = constantContent(constant);
+    return content.size() == 1 ? std::optional(content[0]) : std::nullopt;
+}
+
 SmallVector<Value, 16> Function::constantLanes(Value value) const
 {
     SmallVector<Value, 16> lanes;

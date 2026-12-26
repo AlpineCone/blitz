@@ -308,6 +308,8 @@ public:
     // The bits of an integer, float or null constant. A splat gives those of its lane.
     [[nodiscard]] std::optional<WideInt> constantBits(Value value) const;
     [[nodiscard]] std::optional<FloatValue> constantFloat(Value value) const;
+    // The same bits when they fit into one word, which is quicker. Poison counts as zero.
+    [[nodiscard]] std::optional<std::uint64_t> constantWord(Value value) const;
     // The lanes of a constant of kind Vector.
     [[nodiscard]] SmallVector<Value, 16> constantLanes(Value value) const;
 

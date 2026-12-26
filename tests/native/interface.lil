@@ -1,0 +1,133 @@
+// Calls between compiled LIL and C++. See interfaceTests.cpp for the other side.
+
+extern fn @cppMix(i8 sext, f32, i16 zext, f64, i64, ptr, i32, i8 zext, i32, f32, i16 sext, i64) -> i64
+extern fn @cppFloats(f64, f64, f64, f64, f64, f64, f64, f64, f64, f32, f64) -> f64
+extern fn @cppPair(i64, i64) -> i64, i64
+extern fn @cppMixedPair(f64, i64) -> f64, i64
+extern fn @cppByValue(i32, ptr byval(24, 8), i32) -> i64
+extern fn @cppReturnsLarge(ptr sret(24, 8), i64)
+extern fn @cppIsAligned(i64) -> i32
+extern fn @snprintf(ptr, i64, ptr, ...) -> i32
+extern var @CppCounter
+extern var threadlocal @CppThreadCounter
+
+export var @LilCounter align 4 { i32 7 }
+export var threadlocal @LilThreadCounter align 4 { i32 9 }
+export const @LilTable align 8 { ptr @lilMix, ptr @cppPair, ptr @LilCounter }
+const @format { bytes "%d %.3f %s %lld %.1f\00" }
+const @word { bytes "word\00" }
+
+export fn @lilMix(i8 sext %a, f32 %b, i16 zext %c, f64 %d, i64 %e, ptr %f, i32 %g, i8 zext %h, i32 %i, f32 %j, i16 sext %k, i64 %l) -> i64 {
+entry:
+    %r = call @cppMix(%a, %b, %c, %d, %e, %f, %g, %h, %i, %j, %k, %l)
+    %s = add.i64 %r, 1
+    ret %s
+}
+
+export fn @lilFloats(f64 %a, f64 %b, f64 %c, f64 %d, f64 %e, f64 %f, f64 %g, f64 %h, f64 %i, f32 %j, f64 %k) -> f64 {
+entry:
+    %r = call @cppFloats(%a, %b, %c, %d, %e, %f, %g, %h, %i, %j, %k)
+    %s = fadd.f64 %r, %k
+    ret %s
+}
+
+export fn @lilPair(i64 %a, i64 %b) -> i64, i64 {
+entry:
+    %x, %y = call @cppPair(%b, %a)
+    ret %y, %x
+}
+
+export fn @lilMixedPair(f64 %a, i64 %b) -> f64, i64 {
+entry:
+    %x, %y = call @cppMixedPair(%a, %b)
+    %z = add.i64 %y, 1
+    ret %x, %z
+}
+
+// Passes a changed copy on. The caller's struct must stay the same.
+export fn @lilByValue(i32 %before, ptr byval(24, 8) %struct, i32 %after) -> i64 {
+entry:
+    %place = ptr.add %struct, 8
+    %old = load.i64 %place
+    %new = add.i64 %old, 1
+    store.i64 %new, %place
+    %r = call @cppByValue(%before, %struct, %after)
+    ret %r
+}
+
+export fn @lilReturnsLarge(ptr sret(24, 8) %result, i64 %start) {
+entry:
+    call @cppReturnsLarge(%result, %start)
+    %place = ptr.add %result, 16
+    %old = load.i64 %place
+    %new = mul.i64 %old, 2
+    store.i64 %new, %place
+    ret
+}
+
+// The stack must be aligned at every call, whatever lies on it.
+export fn @lilAligned(i64 %size) -> i32 {
+slot %a 8
+entry:
+    store.i64 1, %a
+    %x = call @cppIsAligned(1)
+    %more = stack.alloc %size, align 8
+    store.i64 2, %more
+    %y = call @cppIsAligned(2)
+    %z = and.i32 %x, %y
+    ret %z
+}
+
+export fn @lilFormat(ptr %buffer, i64 %size) -> i32 {
+entry:
+    %r = call @snprintf(%buffer, %size, @format, i32 -5, f64 2.5, ptr @word, i64 1234567890123, f64 0.5)
+    ret %r
+}
+
+// Calls back while many values are in registers that calls must keep.
+export fn @lilCallsBack(ptr %callback, i64 %a) -> i64 {
+entry:
+    %b = mul.i64 %a, 3
+    %c = add.i64 %a, 5
+    %x = call.indirect fn(i64) -> i64 at %callback(%b)
+    %y = call.indirect fn(i64) -> i64 at %callback(%c)
+    %s = add.i64 %x, %y
+    %t = mul.i64 %b, %c
+    %r = add.i64 %s, %t
+    ret %r
+}
+
+export fn @lilCounters() -> i32 {
+entry:
+    %a = load.i32 @CppCounter
+    %b = add.i32 %a, 1
+    store.i32 %b, @CppCounter
+    %place = tls.addr @CppThreadCounter
+    %c = load.i32 %place
+    %d = add.i32 %c, 10
+    store.i32 %d, %place
+    %own = tls.addr @LilThreadCounter
+    %e = load.i32 %own
+    %r = add.i32 %b, %e
+    ret %r
+}
+
+export fn @lilTailCall(i64 %a, i64 %b) -> i64, i64 {
+entry:
+    ret.call @cppPair(%a, %b)
+}
+
+export fn @lilTailCallThroughMemory(i64 %a, f64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, ptr %callee) -> i64 {
+entry:
+    ret.call.indirect fn(i64, f64, i64, i64, i64, i64, i64, i64, ptr) -> i64 at %callee(%h, %b, %g, %f, %e, %d, %c, %a, %callee)
+}
+
+export fn @lilPassesHuge(ptr byval(200, 8) %huge) -> i64 {
+entry:
+    %last = ptr.add %huge, 192
+    store.i64 7, %last
+    %r = call @cppSum(%huge, 1)
+    ret %r
+}
+
+extern fn @cppSum(ptr byval(200, 8), i32) -> i64
