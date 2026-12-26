@@ -1,0 +1,48 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "BLITZ_WARNINGS_AS_ERRORS": "ON"
+            }
+        },
+        {
+            "name": "debug",
+            "inherits": "base",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "BLITZ_ENABLE_CHECKS": "ON" }
+        },
+        {
+            "name": "release",
+            "inherits": "base",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "sanitize",
+            "inherits": "debug",
+            "cacheVariables": { "CMAKE_CXX_FLAGS": "-O1", "BLITZ_SANITIZE": "address,undefined" }
+        },
+        {
+            "name": "threadSanitize",
+            "inherits": "debug",
+            "cacheVariables": { "CMAKE_CXX_FLAGS": "-O1", "BLITZ_SANITIZE": "thread" }
+        }
+    ],
+    "buildPresets": [
+        { "name": "debug", "configurePreset": "debug" },
+        { "name": "release", "configurePreset": "release" },
+        { "name": "sanitize", "configurePreset": "sanitize" },
+        { "name": "threadSanitize", "configurePreset": "threadSanitize" }
+    ],
+    "testPresets": [
+        { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+        { "name": "debug", "inherits": "base", "configurePreset": "debug" },
+        { "name": "release", "inherits": "base", "configurePreset": "release" },
+        { "name": "sanitize", "inherits": "base", "configurePreset": "sanitize" },
+        { "name": "threadSanitize", "inherits": "base", "configurePreset": "threadSanitize" }
+    ]
+}
