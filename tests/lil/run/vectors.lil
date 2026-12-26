@@ -1,0 +1,87 @@
+target "x86_64-linux-gnu"
+
+// => <4>i32 <11, 22, 33, 44>
+export fn @laneByLane() -> <4>i32 {
+entry:
+    %a = add.<4>i32 <1, 2, 3, 4>, <10, 20, 30, 40>
+    ret %a
+}
+
+// => <4>i8 <1, poison, 3, poison>
+export fn @poisonLanes() -> <4>i8 {
+entry:
+    %a = add.<4>i8.nuw <1, 255, 3, poison>, <0, 1, 0, 0>
+    ret %a
+}
+
+// => <4>i32 <1, 20, 3, 40>, <2>i1 <true, false>
+export fn @chooses() -> <4>i32, <2>i1 {
+entry:
+    %a = select.<4>i32 <4>i1 <true, false, true, false>, <1, 2, 3, 4>, <10, 20, 30, 40>
+    %b = cmp.lt.s.<2>i32 <1, 2>, <2, 1>
+    ret %a, %b
+}
+
+// => <4>i32 <3, 5, poison, 1>, i32 7, <2>i32 <9, 2>, i32 poison
+export fn @movesLanes() -> <4>i32, i32, <2>i32, i32 {
+entry:
+    %a = shuffle.<4>i32 <2>i32 <1, 3>, <2>i32 <5, 7>, [1, 2, _, 0]
+    %b = extract.<2>i32 <5, 7>, 1
+    %c = insert.<2>i32 <1, 2>, 9, 0
+    %d = extract.<2>i32 <5, 7>, 2
+    ret %a, %b, %c, %d
+}
+
+// => i32 10, i32 4, f32 1.0, <2>f32 <2.5, 2.5>
+export fn @reduces() -> i32, i32, f32, <2>f32 {
+entry:
+    %a = reduce.add.<4>i32 <1, 2, 3, 4>
+    %b = reduce.max.s.<4>i32 <1, -2, 4, 3>
+    %c = reduce.fadd.<4>f32 <1e30, 1, -1e30, 1>
+    %d = splat.<2>f32 2.5
+    ret %a, %b, %c, %d
+}
+
+// => i64 2, i32 12, <2n>i32 <3, 3, 3, 3>
+export fn @scalable() -> i64, i32, <2n>i32 {
+entry:
+    %n = vscale.i64
+    %a = splat.<2n>i32 3
+    %b = reduce.add.<2n>i32 %a
+    ret %n, %b, %a
+}
+
+// => <4>i32 <1, -1, 3, -1>, i32 77
+export fn @maskedMemory() -> <4>i32, i32 {
+slot %buffer 16 align 16
+entry:
+    store.<4>i32 <1, 2, 3, 4>, %buffer
+    %a = load.masked.<4>i32 %buffer, <true, false, true, false>, splat -1
+    store.masked.<4>i32 splat 77, %buffer, <false, false, false, true>
+    %last = ptr.add %buffer, 12
+    %b = load.i32 %last
+    ret %a, %b
+}
+
+// => <2>i32 <3, 1>, i32 9
+export fn @gathers() -> <2>i32, i32 {
+slot %buffer 16 align 16
+entry:
+    store.<4>i32 <1, 2, 3, 4>, %buffer
+    %all = splat.<2>ptr %buffer
+    %places = ptr.add.<2>ptr %all, <2, 0> * 4
+    %a = load.gather.<2>i32 %places, splat true, poison
+    store.scatter.<2>i32 <9, 8>, %places, <true, false>
+    %third = ptr.add %buffer, 8
+    %b = load.i32 %third
+    ret %a, %b
+}
+
+// => i8 -91
+export fn @packsBools() -> i8 {
+slot %byte 1
+entry:
+    store.<8>i1 <true, false, true, false, false, true, false, true>, %byte
+    %a = load.i8 %byte
+    ret %a
+}

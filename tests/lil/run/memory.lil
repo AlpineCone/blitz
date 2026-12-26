@@ -1,0 +1,253 @@
+target "x86_64-linux-gnu"
+
+const @primes align 4 { i32 2, i32 3, i32 5, i16 7, zero 2 }
+const @table align 8 { ptr @primes, ptr @primes + 8 }
+var @counter align 8 { i64 40 }
+var threadlocal @own align 4 { i32 6 }
+var @"odd name" { bytes "a\"\\\n\00\ff", zero 100 }
+
+// => i32 5
+export fn @followsStoredPointer() -> i32 {
+entry:
+    %second = ptr.add @table, 1 * 8
+    %p = load.ptr %second
+    %v = load.i32 %p
+    ret %v
+}
+
+// => i64 42, i32 6
+export fn @globals() -> i64, i32 {
+entry:
+    %a = load.i64 @counter
+    %b = add.i64 %a, 2
+    store.i64 %b, @counter
+    %c = load.i64.volatile @counter
+    store.i64 40, @counter
+    %p = tls.addr @own
+    %d = load.i32 %p
+    ret %c, %d
+}
+
+// => undefined writes to `@primes`, which is constant
+export fn @writesConstant() {
+entry:
+    store.i32 1, @primes
+    ret
+}
+
+// => undefined accesses 4 bytes at offset 16 of `@primes`, which has 16 bytes
+export fn @readsPastTheEnd() -> i32 {
+entry:
+    %p = ptr.add @primes, 4 * 4
+    %v = load.i32 %p
+    ret %v
+}
+
+// => undefined accesses 4 bytes at offset -4 of `%here`, which has 8 bytes
+export fn @readsBeforeTheStart() -> i32 {
+slot %other 8 align 8
+slot %here 8 align 8
+entry:
+    store.i64 0, %other
+    %p = ptr.add %here, -4
+    %v = load.i32 %p
+    ret %v
+}
+
+// => undefined accesses the null pointer
+export fn @readsNull() -> i32 {
+entry:
+    %v = load.i32 null
+    ret %v
+}
+
+// => undefined the address is not aligned to 4 bytes
+export fn @readsMisaligned() -> i32 {
+entry:
+    %p = ptr.add @primes, 2
+    %v = load.i32 %p
+    ret %v
+}
+
+// => i32 196608
+export fn @statesLowAlignment() -> i32 {
+entry:
+    %p = ptr.add @primes, 2
+    %v = load.i32 %p, align 2
+    ret %v
+}
+
+// => i32 poison, i32 0
+export fn @uninitialized() -> i32, i32 {
+slot %a 8 align 4
+entry:
+    store.i16 1, %a
+    %v = load.i32 %a
+    %w = freeze.i32 %v
+    ret %v, %w
+}
+
+// => i1 poison
+export fn @badBool() -> i1 {
+slot %a 1
+entry:
+    store.i8 2, %a
+    %v = load.i1 %a
+    ret %v
+}
+
+// => i24 -2, i32 16777214
+export fn @narrowIntegers() -> i24, i32 {
+slot %a 4 align 4
+entry:
+    store.i24 -2, %a
+    %v = load.i24 %a
+    %w = load.i32 %a
+    ret %v, %w
+}
+
+// => f80 -1.5, i8 85
+export fn @longDouble() -> f80, i8 {
+slot %a 16 align 16
+entry:
+    mem.fill %a, 0x55, 16
+    store.f80 -1.5, %a
+    %v = load.f80 %a
+    %p = ptr.add %a, 10
+    %b = load.i8 %p
+    ret %v, %b
+}
+
+// => undefined `%a` no longer exists
+export fn @usesDeadSlot() -> i32 {
+slot %a 4 align 4
+entry:
+    store.i32 1, %a
+    lifetime.end %a
+    %v = load.i32 %a
+    ret %v
+}
+
+// => i32 poison
+export fn @restartsSlot() -> i32 {
+slot %a 4 align 4
+entry:
+    store.i32 1, %a
+    lifetime.end %a
+    lifetime.start %a
+    %v = load.i32 %a
+    ret %v
+}
+
+fn @returnsSlot() -> ptr {
+slot %a 4 align 4
+entry:
+    ret %a
+}
+
+// => undefined the memory no longer exists
+export fn @usesReturnedSlot() -> i32 {
+entry:
+    %p = call @returnsSlot()
+    %v = load.i32 %p
+    ret %v
+}
+
+// => i32 2
+export fn @exposedPointer() -> i32 {
+entry:
+    %n = ptr.expose.i64 @primes
+    %p = ptr.fromint %n
+    %v = load.i32 %p
+    ret %v
+}
+
+// => undefined the pointer belongs to no allocation
+export fn @guessedPointer() -> i32 {
+slot %secret 4 align 4
+entry:
+    store.i32 1, %secret
+    %n = ptr.addr.i64 %secret
+    %p = ptr.fromint %n
+    %v = load.i32 %p
+    ret %v
+}
+
+// => i64 8, i32 5
+export fn @pointersThroughIntegers() -> i64, i32 {
+slot %copy 8 align 8
+entry:
+    %a = load.i64 @table
+    store.i64 %a, %copy
+    %p = load.ptr %copy
+    %q = ptr.add %p, 8
+    %x = ptr.addr.i64 %q
+    %y = ptr.addr.i64 %p
+    %d = sub.i64 %x, %y
+    %v = load.i32 %q
+    ret %d, %v
+}
+
+// => ptr poison
+export fn @leavesAllocation() -> ptr {
+entry:
+    %p = ptr.add.inbounds @primes, 17
+    ret %p
+}
+
+// => i32 5, i32 poison
+export fn @copies() -> i32, i32 {
+slot %a 16 align 4
+entry:
+    mem.copy %a, @primes, 16
+    %b = ptr.add %a, 4
+    mem.move %a, %b, 12
+    %c = ptr.add %a, 4
+    %v = load.i32 %c
+    mem.copy %b, %a, 12
+    %w = load.i32 %b
+    ret %v, %w
+}
+
+// => i32 5, i32 5
+export fn @atomics() -> i32, i32 {
+slot %a 4 align 4
+entry:
+    atomic.store.i32 3, %a, release
+    %old = atomic.rmw.add.i32 %a, 2, acqrel
+    %seen, %done = atomic.cas.i32 %a, 5, 9, seqcst, relaxed
+    fence seqcst
+    %again, %failed = atomic.cas.i32.weak %a, 5, 1, acqrel, acquire
+    %now = atomic.load.i32 %a, acquire
+    %x = select.i32 %done, %seen, 0
+    %y = select.i32 %failed, 0, %now
+    %z = sub.i32 %y, 4
+    ret %x, %z
+}
+
+// => undefined the memory no longer exists
+export fn @dynamicStack() -> i8 {
+entry:
+    %keep = stack.alloc 4
+    %mark = stack.save
+    %a = stack.alloc 32, align 32
+    store.i8 1, %a
+    store.i8 2, %keep
+    stack.restore %mark
+    %k = load.i8 %keep
+    %v = load.i8 %a
+    ret %v
+}
+
+// => i8 34, i8 -1, i8 0
+export fn @quotedName() -> i8, i8, i8 {
+entry:
+    prefetch @"odd name"
+    %p = ptr.add @"odd name", 1
+    %a = load.i8 %p
+    %q = ptr.add @"odd name", 5
+    %b = load.i8 %q
+    %r = ptr.add @"odd name", 105
+    %c = load.i8 %r
+    ret %a, %b, %c
+}

@@ -7,6 +7,7 @@ It is at an early stage. The foundation exists, but it does not generate code ye
 - `base`: arenas, containers, thread pool, diagnostics, integers of any width, and software floating point for `bf16`, `f16`, `f32`, `f64`, `f80` and `f128`
 - `target`: target names, data layout, CPU features and host detection
 - `types`: the HIL type table and memory layout
+- `lil`: the language that the optimizer works on, with a builder, a text form, a verifier and an interpreter. [docs/lil.md](docs/lil.md) defines it
 
 ## Build
 
@@ -19,6 +20,16 @@ ctest --preset debug
 ```
 
 The other presets are `release`, `sanitize` and `threadSanitize`. To pick a compiler, add `-DCMAKE_CXX_COMPILER=clang++-19` to the first command.
+
+## Try it
+
+The build makes a small command, `build/debug/tools/blitz`, that works on LIL files:
+
+```sh
+blitz check program.lil   # report every error
+blitz format program.lil  # print the file in its usual form
+blitz run program.lil     # run @main in the interpreter
+```
 
 ## Design
 
