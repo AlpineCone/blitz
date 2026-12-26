@@ -88,6 +88,20 @@ private:
         {
             signature.results.push(type);
         }
+        // Some functions end by calling an earlier one with the same results. It cannot need more
+        // space for arguments than the function itself got.
+        const Symbol last = functions.empty() || random.below(3) != 0
+                                ? Symbol()
+                                : functions[random.below(functions.size())];
+        if (last.isValid())
+        {
+            const Signature& other = module.function(last)->signature();
+            signature.results = other.results;
+            if (other.parameters.size() > 6)
+            {
+                signature.parameters = other.parameters;
+            }
+        }
         function = &module.addFunction(std::format("f{}", index), signature,
                                        random.flip() ? Linkage::Internal : Linkage::Export);
         values.clear();
@@ -110,13 +124,18 @@ private:
             places.push_back(place);
         }
         addStatements(builder, 0);
+        functions.push_back(function->symbol());
+        if (last.isValid())
+        {
+            builder.tailCall(last, pickArguments(last));
+            return;
+        }
         SmallVector<Value, 4> results;
         for (const Type type : signature.results)
         {
             results.push(pick(type));
         }
         builder.ret(results);
-        functions.push_back(function->symbol());
     }
 
     Value number(std::uint64_t value)
@@ -128,7 +147,7 @@ private:
     {
         for (std::uint64_t left = 1 + random.below(listSize); left != 0; --left)
         {
-            switch (random.below(depth < 3 ? 12 : 7))
+            switch (random.below(depth < 3 ? 13 : 8))
             {
             case 0:
                 addDivision(builder);
@@ -144,16 +163,19 @@ private:
                 addBlockOperation(builder);
                 break;
             case 7:
+                addSelect(builder);
+                break;
             case 8:
+            case 9:
                 addChoice(builder, depth);
                 break;
-            case 9:
+            case 10:
                 addLoop(builder, depth);
                 break;
-            case 10:
+            case 11:
                 addSwitch(builder, depth);
                 break;
-            case 11:
+            case 12:
                 addCall(builder);
                 break;
             default:
@@ -311,25 +333,47 @@ private:
         }
     }
 
+    // Often a comparison that nothing else uses.
+    Value anyCondition(Builder& builder)
+    {
+        if (random.below(3) == 0)
+        {
+            return pick(Type::boolean());
+        }
+        const Type type = anyScalar();
+        if (type.isFloat())
+        {
+            const auto predicate = static_cast<FloatPredicate>(random.below(14));
+            return builder.compare(predicate, pick(type), pick(type));
+        }
+        return builder.compare(static_cast<IntPredicate>(random.below(10)), pick(type), pick(type));
+    }
+
+    void addSelect(Builder& builder)
+    {
+        const Type type = anyScalar();
+        const Value yes = pick(type);
+        const Value no = pick(type);
+        const Value result = builder.select(anyCondition(builder), yes, no);
+        values.push_back(result);
+        if (type.isFloat())
+        {
+            inexact.insert(result.index());
+        }
+    }
+
     void addChoice(Builder& builder, unsigned depth)
     {
         std::vector<Type> types;
         const Block join = addJoin(types);
-        const Block left = function->addBlock();
-        const Value condition = pick(Type::boolean());
-        const auto direct = pickAll(types);
-        const bool hasRight = random.flip();
-        const Block right = hasRight ? function->addBlock() : join;
-        const TargetOperands other{.block = right,
-                                   .arguments = hasRight ? std::span<const Value>() : direct};
-        if (random.flip())
-        {
-            builder.branch(condition, {.block = left}, other);
-        }
-        else
-        {
-            builder.branch(condition, other, {.block = left});
-        }
+        const Value condition = anyCondition(builder);
+        // Both ways may lead straight to the join.
+        const Block left = random.flip() ? function->addBlock() : join;
+        const Block right = random.flip() ? function->addBlock() : join;
+        const auto toLeft = left == join ? pickAll(types) : SmallVector<Value, 8>();
+        const auto toRight = right == join ? pickAll(types) : SmallVector<Value, 8>();
+        builder.branch(condition, {.block = left, .arguments = toLeft},
+                       {.block = right, .arguments = toRight});
         for (const Block block : {left, right})
         {
             if (block != join)
@@ -468,6 +512,16 @@ private:
         continueIn(builder, join);
     }
 
+    SmallVector<Value, 8> pickArguments(Symbol callee)
+    {
+        SmallVector<Value, 8> arguments;
+        for (const Parameter& parameter : module.function(callee)->signature().parameters)
+        {
+            arguments.push(pick(parameter.type));
+        }
+        return arguments;
+    }
+
     void addCall(Builder& builder)
     {
         if (functions.empty())
@@ -476,11 +530,7 @@ private:
         }
         const Symbol callee = functions[random.below(functions.size())];
         const Signature& signature = module.function(callee)->signature();
-        SmallVector<Value, 8> arguments;
-        for (const Parameter& parameter : signature.parameters)
-        {
-            arguments.push(pick(parameter.type));
-        }
+        const auto arguments = pickArguments(callee);
         const ValueRange results =
             random.flip() ? builder.call(callee, arguments)
                           : builder.callIndirect(function->address(callee), signature, arguments);

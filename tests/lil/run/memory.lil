@@ -251,3 +251,29 @@ entry:
     %c = load.i8 %r
     ret %a, %b, %c
 }
+
+// => f32 1.5, f64 4.0, f64 3.0, f64 -2.0, f64 5.0
+export fn @floatAtomics() -> f32, f64, f64, f64, f64 {
+slot %a 8 align 8
+slot %b 4 align 4
+entry:
+    atomic.store.f32 1.5, %b, seqcst
+    %w = atomic.rmw.fsub.f32 %b, 0.5, relaxed
+    atomic.store.f64 4.0, %a, release
+    %x = atomic.rmw.fsub.f64 %a, 1.0, acqrel
+    %y = atomic.rmw.fmin.f64 %a, -2.0, seqcst
+    %z = atomic.rmw.fmax.f64 %a, 4.5, seqcst
+    %u = atomic.rmw.fadd.f64 %a, 0.5, seqcst
+    %v = atomic.load.f64 %a, acquire
+    ret %w, %x, %y, %z, %v
+}
+
+// => i8 3, i8 -3
+export fn @atomicNand() -> i8, i8 {
+slot %a 1
+entry:
+    atomic.store.i8 3, %a, release
+    %x = atomic.rmw.nand.i8 %a, 6, seqcst
+    %y = atomic.load.i8 %a, acquire
+    ret %x, %y
+}

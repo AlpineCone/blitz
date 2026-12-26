@@ -450,35 +450,12 @@ void FastGenerator::generateAtomicUpdate(Instruction instruction)
 void FastGenerator::generateCompareExchange(Instruction instruction)
 {
     const auto operands = function->operands(instruction);
-    const Type type = typeOf(operands[1]);
-    const bool isFloat = storageFor(type).storage == Storage::Float;
-    const Width width = memoryWidth(type);
-    Register changed = Register::None;
-    if (isFloat)
-    {
-        tracker.reserve(Register::Rax);
-        copyRegister(Register::Rax, use(operands[1]), width);
-        changed = newGeneral();
-        copyRegister(changed, use(operands[2]), width);
-    }
-    else
-    {
-        takeExtendedInto(Register::Rax, operands[1], Unsigned);
-        changed = takeExtended(operands[2], Unsigned);
-    }
+    takeExtendedInto(Register::Rax, operands[1], Unsigned);
+    const Register changed = takeExtended(operands[2], Unsigned);
     const Address address = addressOf(operands[0]);
-    encoder.emitLocked(Form::CmpxchgRmReg, width, address, changed);
+    encoder.emitLocked(Form::CmpxchgRmReg, memoryWidth(typeOf(operands[1])), address, changed);
     encoder.setIf(Condition::Equal, changed);
-    if (isFloat)
-    {
-        const Register old = newVector();
-        copyRegister(old, Register::Rax, width);
-        defineResult(instruction, old);
-    }
-    else
-    {
-        defineResult(instruction, Register::Rax);
-    }
+    defineResult(instruction, Register::Rax);
     defineResult(instruction, changed, 1);
 }
 

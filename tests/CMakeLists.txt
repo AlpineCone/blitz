@@ -47,3 +47,20 @@ target_compile_definitions(x86EncoderTests PRIVATE
 blitzAddTest(nativeTests native/nativeProgram.cpp native/programTests.cpp)
 target_compile_definitions(nativeTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 blitzAddTest(nativeRandomTests native/nativeProgram.cpp native/randomTests.cpp)
+
+# The interface test links an object file from Blitz with C++ code, so this machine has to be
+# one that Blitz compiles for.
+if(TARGET blitzTool AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    set(interfaceObject ${CMAKE_CURRENT_BINARY_DIR}/interface.o)
+    add_custom_command(
+        OUTPUT ${interfaceObject}
+        COMMAND blitzTool build ${CMAKE_CURRENT_SOURCE_DIR}/native/interface.lil
+                -c -o ${interfaceObject}
+        DEPENDS blitzTool native/interface.lil
+        VERBATIM
+    )
+    blitzAddTest(nativeInterfaceTests native/interfaceTests.cpp ${interfaceObject})
+endif()
+blitzAddTest(linkTests link/linkTests.cpp native/nativeProgram.cpp)
+target_include_directories(linkTests PRIVATE ${PROJECT_SOURCE_DIR}/src)

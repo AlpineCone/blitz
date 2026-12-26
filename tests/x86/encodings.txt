@@ -3486,6 +3486,18 @@ f34e0fb8ac8a34120000 popcnt r13, qword ptr [rdx + 4*r9 + 4660]
 58 pop rax
 5e pop rsi
 415d pop r13
+fff0 push rax
+fff6 push rsi
+41fff5 push r13
+ff7500 push qword ptr [rbp]
+41ff7424f8 push qword ptr [r12 - 8]
+42ffb48a34120000 push qword ptr [rdx + 4*r9 + 4660]
+8fc0 pop rax
+8fc6 pop rsi
+418fc5 pop r13
+8f4500 pop qword ptr [rbp]
+418f4424f8 pop qword ptr [r12 - 8]
+428f848a34120000 pop qword ptr [rdx + 4*r9 + 4660]
 ffd0 call rax
 ffd6 call rsi
 41ffd5 call r13
@@ -4386,6 +4398,9 @@ dd4500 fld qword ptr [rbp]
 db6d00 fld tbyte ptr [rbp]
 41db6c24f8 fld tbyte ptr [r12 - 8]
 42dbac8a34120000 fld tbyte ptr [rdx + 4*r9 + 4660]
+d84500 fadd dword ptr [rbp]
+41d84424f8 fadd dword ptr [r12 - 8]
+42d8848a34120000 fadd dword ptr [rdx + 4*r9 + 4660]
 d95d00 fstp dword ptr [rbp]
 41d95c24f8 fstp dword ptr [r12 - 8]
 42d99c8a34120000 fstp dword ptr [rdx + 4*r9 + 4660]

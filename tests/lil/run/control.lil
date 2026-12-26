@@ -244,3 +244,132 @@ exit:
     %u = add.i32 %t, 4
     ret %u
 }
+
+// Takes its arguments in another order each time, some of them in memory.
+fn @rotates(i64 %n, i64 %a, f64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i32 %h, i64 %i, ptr %next) -> i64, f64 conv(c) {
+entry:
+    %done = cmp.eq.i64 %n, 0
+    br %done, end, more
+end:
+    %x = mul.i64 %a, 10
+    %y = add.i64 %x, %g
+    %z = shl.i64 %y, 8
+    %w = add.i64 %z, %i
+    ret %w, %b
+more:
+    %m = sub.i64 %n, 1
+    %half = fmul.f64 %b, 0.5
+    %wide = sext.i64 %h
+    %low = trunc.i32 %a
+    ret.call.indirect fn(i64, i64, f64, i64, i64, i64, i64, i64, i32, i64, ptr) -> i64, f64 at %next(%m, %c, %half, %d, %e, %f, %g, %wide, %low, %n, %next)
+}
+
+// => i64 7937, f64 1.0
+export fn @tailCallsThroughPointers() -> i64, f64 {
+entry:
+    %r, %s = call @rotates(9, 1, 512.0, 2, 3, 4, 5, 6, 7, 8, @rotates)
+    ret %r, %s
+}
+
+fn @moreArguments(i64 %a, i64 %b) -> i64 {
+entry:
+    ret.call @wantsMany(%a, %b, 3, 4, 5, %a)
+}
+
+fn @wantsMany(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f) -> i64 {
+entry:
+    %x = sub.i64 %a, %b
+    %y = mul.i64 %c, %d
+    %z = add.i64 %x, %y
+    %v = mul.i64 %e, %f
+    %w = add.i64 %z, %v
+    ret %w
+}
+
+// => i64 109
+export fn @tailCallWithMoreArguments() -> i64 {
+entry:
+    %r = call @moreArguments(17, 5)
+    ret %r
+}
+
+// Swaps two values in a loop, together with pointers.
+// => i32 3, i32 2, i64 1
+export fn @swapsInALoop() -> i32, i32, i64 {
+slot %first 4 align 4
+slot %second 4 align 4
+entry:
+    store.i32 2, %first
+    store.i32 3, %second
+    br loop(0, %first, %second, 1, 2)
+loop(i32 %i, ptr %p, ptr %q, i64 %a, i64 %b):
+    %next = add.i32 %i, 1
+    %again = cmp.lt.u.i32 %next, 6
+    br %again, loop(%next, %q, %p, %b, %a), done(%p, %q, %b)
+done(ptr %x, ptr %y, i64 %z):
+    %v = load.i32 %x
+    %w = load.i32 %y
+    ret %v, %w, %z
+}
+
+fn @describes(f64 %a, f64 %b) -> i32 {
+entry:
+    %equal = fcmp.oeq.f64 %a, %b
+    br %equal, done(1), next
+next:
+    %differ = fcmp.une.f64 %a, %b
+    %x = select.i32 %differ, 2, 3
+    %less = fcmp.olt.f64 %a, %b
+    br %less, done(%x), other
+other:
+    %unordered = fcmp.uno.f64 %a, %b
+    br %unordered, done(5), done(6)
+done(i32 %r):
+    ret %r
+}
+
+// => i32 1, i32 2, i32 6, i32 5
+export fn @branchesOnFloats() -> i32, i32, i32, i32 {
+entry:
+    %a = call @describes(1.0, 1.0)
+    %b = call @describes(1.0, 2.0)
+    %c = call @describes(2.0, 1.0)
+    %d = call @describes(nan, 1.0)
+    ret %a, %b, %c, %d
+}
+
+// => trap conversion
+export fn @conversionTrapsForNan() -> i32 {
+slot %a 8 align 8
+entry:
+    store.f64 nan, %a
+    %v = load.f64 %a
+    %r = ftoi.trap.s.i32 %v
+    ret %r
+}
+
+// => trap conversion
+export fn @conversionTrapsBelow() -> i64 {
+slot %a 8 align 8
+entry:
+    store.f32 -1.0, %a
+    %v = load.f32 %a
+    %r = ftoi.trap.u.i64 %v
+    ret %r
+}
+
+// => i8 -128, i64 0, i8 -1
+export fn @conversionsThatFit() -> i8, i64, i8 {
+slot %a 8 align 8
+entry:
+    store.f64 -128.9, %a
+    %v = load.f64 %a
+    %r = ftoi.trap.s.i8 %v
+    store.f64 -0.9, %a
+    %w = load.f64 %a
+    %s = ftoi.trap.u.i64 %w
+    store.f64 255.5, %a
+    %x = load.f64 %a
+    %t = ftoi.trap.u.i8 %x
+    ret %r, %s, %t
+}
