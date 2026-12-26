@@ -142,7 +142,6 @@ private:
 
     [[nodiscard]] std::string nameOf(Type type) const { return types.toString(type); }
 
-    [[nodiscard]] std::optional<WideInt> constantInteger(const Body& owner, Node node) const;
     [[nodiscard]] std::uint32_t bitsOf(Type type) const; // Of an integer type.
     [[nodiscard]] bool isUntyped(Node node) const;
     // Whether the node names something in memory or a variable.

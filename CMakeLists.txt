@@ -49,17 +49,28 @@ add_library(blitz
     src/hil/bodyParser.cpp
     src/hil/bodyPrinter.cpp
     src/hil/builtins.cpp
+    src/hil/callInterface.cpp
+    src/hil/callLowering.cpp
+    src/hil/constantInteger.cpp
     src/hil/expressionParser.cpp
     src/hil/expressions.cpp
+    src/hil/flowLowering.cpp
+    src/hil/initialValues.cpp
     src/hil/lexer.cpp
     src/hil/literals.cpp
+    src/hil/memoryLowering.cpp
     src/hil/module.cpp
+    src/hil/moduleLowering.cpp
     src/hil/moduleParser.cpp
     src/hil/printer.cpp
+    src/hil/shapes.cpp
+    src/hil/statementLowering.cpp
     src/hil/statementParser.cpp
     src/hil/statements.cpp
     src/hil/tokenCursor.cpp
     src/hil/typeParser.cpp
+    src/hil/valueLowering.cpp
+    src/hil/verifier.cpp
     src/lil/builder.cpp
     src/lil/controlFlow.cpp
     src/lil/evaluate.cpp

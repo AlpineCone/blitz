@@ -174,7 +174,7 @@ public:
     const DataLayout layout;
     StringInterner names;
     TypeTable types{names};
-    TypeLayouts typeLayouts{types, layout};
+    mutable TypeLayouts typeLayouts{types, layout}; // Remembers results, so const is enough.
 
 private:
     struct Entry

@@ -272,7 +272,7 @@ constexpr std::array<OperationInfo, OpcodeCount> Operations = {{
      .name = "load",
      .typeClass = Any,
      .traits = Accesses,
-     .flags = Flag::Volatile,
+     .flags = Flag::Volatile | Flag::Frozen,
      .operands = {TypeRule::Pointer},
      .results = {Same}},
     {.opcode = Store,
@@ -430,23 +430,12 @@ struct FlagName
 
 // `fast` comes first so that printing prefers it over its parts.
 constexpr FlagName FlagNames[] = {
-    {"fast", FastFlags},
-    {"nuw", Flag::NoUnsignedWrap},
-    {"nsw", Flag::NoSignedWrap},
-    {"exact", Flag::Exact},
-    {"unchecked", Flag::Unchecked},
-    {"inrange", Flag::InRange},
-    {"nonzero", Flag::NonZero},
-    {"nneg", Flag::NonNegative},
-    {"inbounds", Flag::Inbounds},
-    {"volatile", Flag::Volatile},
-    {"weak", Flag::Weak},
-    {"nnan", Flag::NoNan},
-    {"ninf", Flag::NoInfinity},
-    {"nsz", Flag::NoSignedZero},
-    {"contract", Flag::Contract},
-    {"reassoc", Flag::Reassociate},
-    {"recip", Flag::Reciprocal},
+    {"fast", FastFlags},           {"nuw", Flag::NoUnsignedWrap},  {"nsw", Flag::NoSignedWrap},
+    {"exact", Flag::Exact},        {"unchecked", Flag::Unchecked}, {"inrange", Flag::InRange},
+    {"nonzero", Flag::NonZero},    {"nneg", Flag::NonNegative},    {"inbounds", Flag::Inbounds},
+    {"volatile", Flag::Volatile},  {"frozen", Flag::Frozen},       {"weak", Flag::Weak},
+    {"nnan", Flag::NoNan},         {"ninf", Flag::NoInfinity},     {"nsz", Flag::NoSignedZero},
+    {"contract", Flag::Contract},  {"reassoc", Flag::Reassociate}, {"recip", Flag::Reciprocal},
     {"approx", Flag::Approximate},
 };
 

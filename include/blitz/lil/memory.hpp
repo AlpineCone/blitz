@@ -43,8 +43,9 @@ public:
     void release(const Scalar& pointer);
 
     // An empty result means success. A failure describes the undefined behavior.
+    // With `freezes`, poison bytes read as zero instead of making the result poison.
     Result<RuntimeValue> load(Type type, const Scalar& pointer, std::uint64_t alignment,
-                              std::uint32_t vectorScale = 1);
+                              std::uint32_t vectorScale = 1, bool freezes = false);
     Result<void> store(const RuntimeValue& value, const Scalar& pointer, std::uint64_t alignment);
     Result<void> move(const Scalar& to, const Scalar& from, std::uint64_t size,
                       std::uint64_t alignment, bool mayOverlap);
@@ -53,6 +54,22 @@ public:
     // For the host program. Reading fails on poison bytes.
     Result<std::vector<std::uint8_t>> readBytes(const Scalar& pointer, std::uint64_t size);
     Result<void> writeBytes(const Scalar& pointer, std::span<const std::uint8_t> bytes);
+
+    // The content of an allocation from its start. Poison reads as zero.
+    struct StoredPointer
+    {
+        std::uint64_t offset;
+        std::uint64_t address;
+        Origin origin;
+    };
+
+    struct Snapshot
+    {
+        std::vector<std::uint8_t> bytes;
+        std::vector<StoredPointer> pointers; // Ordered by offset.
+    };
+
+    [[nodiscard]] Snapshot snapshot(const Scalar& pointer) const;
 
     // Lets pointers made from integers access the allocation.
     void expose(const Scalar& pointer);
@@ -97,7 +114,7 @@ private:
     [[nodiscard]] Allocation* owner(const Scalar& pointer);
     [[nodiscard]] const Allocation* owner(const Scalar& pointer) const;
     void loadScalar(Allocation& allocation, std::uint64_t bitOffset, std::uint32_t storageBits,
-                    Scalar& target, bool isPointer);
+                    Scalar& target, bool isPointer, bool freezes);
     void storeScalar(Allocation& allocation, std::uint64_t bitOffset, std::uint32_t storageBits,
                      const Scalar& value, bool isPointer);
 

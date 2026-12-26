@@ -214,6 +214,8 @@ Memory is little-endian:
 - Vector lanes are packed without gaps, so `<8>i1` is one byte. Only whole bytes that hold lanes are accessed.
 - Loading a value with a poison byte gives poison, for vectors only in the lanes that touch it.
 
+`load` accepts `frozen`: poison bytes read as some fixed value, and the others keep theirs. This moves structs with padding.
+
 `load` and `store` accept `volatile`: the access happens exactly as written, and is never added, removed or reordered with other volatile accesses.
 
 ### Atomics
