@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <format>
-#include <limits>
 #include <utility>
 
 // Values, vectors and memory in the legalizer.
@@ -14,7 +12,6 @@ namespace blitz::codegen
 using lil::CombineKind;
 using lil::Flag;
 using lil::Flags;
-using lil::FloatPredicate;
 using lil::IntPredicate;
 using lil::ValueKind;
 
@@ -132,7 +129,9 @@ FunctionLegalizer::Parts FunctionLegalizer::constantParts(Value value)
         }
         if (type.isFloat())
         {
-            return {result.floatConstant(type, *source.constantFloat(value))};
+            const FloatValue number = *source.constantFloat(value);
+            return isSoftFloat(type) ? Parts(math.constant(number.toBits()))
+                                     : Parts{result.floatConstant(type, number)};
         }
         return Parts(math.constant(*source.constantBits(value)));
     default:
@@ -154,20 +153,12 @@ Words FunctionLegalizer::lane(Value value, std::size_t index)
 
 Words FunctionLegalizer::toInteger(Type element, const Words& value)
 {
-    if (!element.holdsFloats())
-    {
-        return value;
-    }
-    return {builder.convert(Opcode::Bitcast, Type::integer(bitsOf(element)), value[0])};
+    return element.holdsFloats() ? floats.toBits(element, value) : value;
 }
 
 Words FunctionLegalizer::fromInteger(Type element, const Words& bits)
 {
-    if (!element.holdsFloats())
-    {
-        return bits;
-    }
-    return {builder.convert(Opcode::Bitcast, element, bits[0])};
+    return element.holdsFloats() ? floats.fromBits(element, bits) : bits;
 }
 
 Words FunctionLegalizer::pack(Value value)
@@ -237,6 +228,33 @@ FunctionLegalizer::Parts FunctionLegalizer::unpack(const Words& words, Type type
         values.append(fromInteger(type.element(), lanes));
     }
     return values;
+}
+
+lil::Value FunctionLegalizer::toWhole(Type whole, Value value)
+{
+    const Words words = pack(value);
+    if (whole.isFloat() && whole.elementBits(64) > 64)
+    {
+        const Value memory = scratch.take(16);
+        math.storeWords(words, memory);
+        return builder.load(whole, memory);
+    }
+    const Type bits = Type::integer(whole.elementBits(64));
+    const Value low = bits == Word ? words[0] : builder.convert(Opcode::Trunc, bits, words[0]);
+    return whole.isInt() ? low : builder.convert(Opcode::Bitcast, whole, low);
+}
+
+FunctionLegalizer::Parts FunctionLegalizer::fromWhole(Type whole, Value value, Type type)
+{
+    if (whole.isFloat() && whole.elementBits(64) > 64)
+    {
+        const Value memory = scratch.take(16);
+        builder.store(value, memory);
+        return unpack(math.loadWords(memory, 2), type);
+    }
+    const Type bits = Type::integer(whole.elementBits(64));
+    const Value low = whole.isInt() ? value : builder.convert(Opcode::Bitcast, bits, value);
+    return unpack({bits == Word ? low : builder.convert(Opcode::ZExt, Word, low)}, type);
 }
 
 // Operations on each lane
@@ -313,9 +331,11 @@ SmallVector<Words, 2> FunctionLegalizer::lowerElement(const InstructionInfo& inf
         break;
     case IToFS:
     case IToFU:
-        if (isSplit(types[0]))
+        if (isSplit(types[0]) || isSplit(info.type))
         {
-            results.push(integerToFloat(info, types[0], operands[0]));
+            results.push(floats.fromInteger(types[0], info.type, operands[0],
+                                            info.opcode == IToFS ? Signedness::Signed
+                                                                 : Signedness::Unsigned));
             return results;
         }
         break;
@@ -323,13 +343,32 @@ SmallVector<Words, 2> FunctionLegalizer::lowerElement(const InstructionInfo& inf
     case FToIU:
     case FToITrapS:
     case FToITrapU:
-        if (isSplit(info.type))
+        if (isSplit(types[0]) || isSplit(info.type))
         {
-            results.push(floatToInteger(info, types[0], operands[0][0]));
+            results.push(floats.toInteger(info, types[0], operands[0]));
+            return results;
+        }
+        break;
+    case FConvert:
+        if (isSplit(types[0]) || isSplit(info.type))
+        {
+            results.push(floats.convert(types[0], info.type, operands[0]));
+            return results;
+        }
+        break;
+    case Fma:
+        if (isSoftFloat(types[0]) || !hasOwn(info))
+        {
+            results.push(floats.apply(info, types[0], operands));
             return results;
         }
         break;
     default:
+        if (!types.empty() && isSoftFloat(types[0]))
+        {
+            results.push(floats.apply(info, types[0], operands));
+            return results;
+        }
         if (!types.empty() && isSplit(types[0]))
         {
             return math.apply(info, types[0].intWidth(), operands);
@@ -346,107 +385,6 @@ SmallVector<Words, 2> FunctionLegalizer::lowerElement(const InstructionInfo& inf
         results.push(Words{value});
     }
     return results;
-}
-
-Words FunctionLegalizer::integerToFloat(const InstructionInfo& info, Type from, const Words& value)
-{
-    const FloatKind kind = info.type.floatKind();
-    if (kind != FloatKind::F32 && kind != FloatKind::F64)
-    {
-        unsupported(std::format("converting `{}` to `{}` is not supported yet", from.toString(),
-                                info.type.toString()));
-        return {result.poison(info.type)};
-    }
-    const std::uint32_t width = from.intWidth();
-    const bool isSigned = info.opcode == Opcode::IToFS;
-    Words words = math.widen(value, width, isSigned ? Signedness::Signed : Signedness::Unsigned);
-    const Value isNegative = isSigned ? math.isNegative(value, width) : Value();
-    if (isSigned)
-    {
-        words = math.absolute(words);
-    }
-    const Value arguments[] = {math.spill(words, 64, Signedness::Unsigned),
-                               math.number(static_cast<std::int64_t>(words.size()))};
-    const Value magnitude = math.callRuntime(kind == FloatKind::F32 ? RuntimeFunction::WordsToF32
-                                                                    : RuntimeFunction::WordsToF64,
-                                             arguments)[0];
-    if (!isSigned)
-    {
-        return {magnitude};
-    }
-    return {builder.select(isNegative, builder.unary(Opcode::FNeg, magnitude), magnitude)};
-}
-
-Words FunctionLegalizer::floatToInteger(const InstructionInfo& info, Type from, Value value)
-{
-    using enum Opcode;
-    const FloatKind kind = from.floatKind();
-    if (kind != FloatKind::F32 && kind != FloatKind::F64)
-    {
-        unsupported(std::format("converting `{}` to `{}` is not supported yet", from.toString(),
-                                info.type.toString()));
-        return Words(poisonParts(info.type));
-    }
-    const std::uint32_t width = info.type.intWidth();
-    const bool isSigned = info.opcode == FToIS || info.opcode == FToITrapS;
-    const bool isTrapping = info.opcode == FToITrapS || info.opcode == FToITrapU;
-    const Type wide = Type::floatingPoint(FloatKind::F64);
-    if (kind == FloatKind::F32)
-    {
-        value = builder.convert(FConvert, wide, value);
-    }
-    // Every limit is a power of two. One that is too large for an `f64` only excludes infinity.
-    const auto power = [&](std::uint32_t exponent)
-    {
-        return exponent > 1023 ? std::numeric_limits<double>::infinity()
-                               : std::ldexp(1.0, static_cast<int>(exponent));
-    };
-    const auto constant = [&](double number) { return result.floatConstant(wide, number); };
-    const Value magnitude = builder.unary(FAbs, value);
-    Value fits;
-    if (isSigned)
-    {
-        const double limit = power(width - 1);
-        fits = builder.compare(FloatPredicate::OrderedLess, magnitude, constant(limit));
-        if (std::isfinite(limit))
-        {
-            fits = builder.bitOr(
-                fits, builder.compare(FloatPredicate::OrderedEqual, value, constant(-limit)));
-        }
-    }
-    else
-    {
-        fits = builder.bitAnd(
-            builder.compare(FloatPredicate::OrderedGreater, value, constant(-1.0)),
-            builder.compare(FloatPredicate::OrderedLess, value, constant(power(width))));
-    }
-    if (isTrapping)
-    {
-        const Value checked =
-            builder.select(fits, constant(0.0), constant(std::numeric_limits<double>::quiet_NaN()));
-        builder.convert(FToITrapS, Type::integer(32), checked);
-    }
-    const std::size_t count = WordMath::wordCount(width);
-    const Value memory = scratch.take(count * 8);
-    const Value arguments[] = {builder.select(fits, magnitude, constant(0.0)), memory,
-                               math.number(static_cast<std::int64_t>(count))};
-    math.callRuntime(RuntimeFunction::F64ToWords, arguments);
-    Words words = math.narrow(math.loadWords(memory, count), width);
-    const Value isNegative = builder.compare(FloatPredicate::OrderedLess, value, constant(0.0));
-    if (isSigned)
-    {
-        words = math.select(isNegative, math.negate(words, width), words);
-    }
-    if (isTrapping)
-    {
-        return words;
-    }
-    const Signedness signedness = isSigned ? Signedness::Signed : Signedness::Unsigned;
-    const Value isNumber = builder.compare(FloatPredicate::Ordered, value, value);
-    const Words nearest =
-        math.select(isNegative, math.constant(WideInt::smallest(width, signedness)),
-                    math.constant(WideInt::largest(width, signedness)));
-    return math.select(fits, words, math.select(isNumber, nearest, math.constant(width, 0)));
 }
 
 // Operations that move lanes
@@ -473,11 +411,19 @@ void FunctionLegalizer::lowerExtract(Instruction instruction)
     const auto all = parts(vector);
     const std::size_t count = all.size() / type.laneCount();
     const Value memory = scratch.take(all.size() * 8);
-    storeResults(Parts(all), memory);
+    for (std::size_t place = 0; place < all.size(); ++place)
+    {
+        builder.store(all[place], math.wordAt(memory, place));
+    }
     const Value last = math.number(static_cast<std::int64_t>(type.laneCount()) - 1);
     const Value inside = builder.binary(Opcode::MinU, single(index), last);
-    define(target,
-           loadResults(partTypes(type.element()), builder.pointerAdd(memory, inside, count * 8)));
+    const Value start = builder.pointerAdd(memory, inside, count * 8);
+    Parts values;
+    for (const Type part : partTypes(type.element()))
+    {
+        values.push(builder.load(part, math.wordAt(start, values.size())));
+    }
+    define(target, values);
 }
 
 void FunctionLegalizer::lowerInsert(Instruction instruction)
@@ -552,6 +498,10 @@ Words FunctionLegalizer::loadScalar(Type type, Value address, std::uint64_t alig
     {
         return {builder.load(type, address, alignment, flags)};
     }
+    if (type.isFloat())
+    {
+        return loadLane(type, address, alignment, flags);
+    }
     Words words;
     for (std::size_t index = 0; index < WordMath::wordCount(type.intWidth()); ++index)
     {
@@ -567,6 +517,11 @@ void FunctionLegalizer::storeScalar(Type type, const Words& value, Value address
     if (!isSplit(type))
     {
         builder.store(value[0], address, alignment, flags);
+        return;
+    }
+    if (type.isFloat())
+    {
+        storeLane(type, value, address, alignment, flags);
         return;
     }
     Words words = math.widen(value, type.intWidth(), Signedness::Unsigned);
@@ -638,7 +593,7 @@ void FunctionLegalizer::storeBits(const Words& words, Value address, std::uint64
 Words FunctionLegalizer::loadLane(Type element, Value address, std::uint64_t alignment, Flags flags)
 {
     const std::uint32_t bits = bitsOf(element);
-    if (bits <= 64 && std::has_single_bit(bits))
+    if (!isSplit(element) && std::has_single_bit(bits))
     {
         return loadScalar(element, address, alignment, flags);
     }
@@ -649,7 +604,7 @@ void FunctionLegalizer::storeLane(Type element, const Words& value, Value addres
                                   std::uint64_t alignment, Flags flags)
 {
     const std::uint32_t bits = bitsOf(element);
-    if (bits <= 64 && std::has_single_bit(bits))
+    if (!isSplit(element) && std::has_single_bit(bits))
     {
         storeScalar(element, value, address, alignment, flags);
         return;
@@ -658,61 +613,67 @@ void FunctionLegalizer::storeLane(Type element, const Words& value, Value addres
               alignment, flags);
 }
 
-void FunctionLegalizer::lowerLoad(Instruction instruction)
+FunctionLegalizer::Parts FunctionLegalizer::loadValue(Type type, Value address,
+                                                      std::uint64_t alignment, Flags flags)
 {
-    const InstructionInfo& info = source.info(instruction);
-    const Value address = single(source.operands(instruction)[0]);
-    const Value target = source.result(instruction);
-    if (!info.type.isVector())
+    if (!type.isVector())
     {
-        define(target, loadScalar(info.type, address, info.alignment(), info.flags));
-        return;
+        return Parts(loadScalar(type, address, alignment, flags));
     }
-    const Type element = info.type.element();
+    const Type element = type.element();
     const std::uint64_t bits = bitsOf(element);
-    const std::uint64_t count = info.type.laneCount();
+    const std::uint64_t count = type.laneCount();
     if (bits % 8 != 0)
     {
         // Poison in one lane must not reach the others.
-        define(target,
-               unpack(loadBits(address, bits * count, info.alignment(), info.flags | Flag::Frozen),
-                      info.type));
-        return;
+        return unpack(loadBits(address, bits * count, alignment, flags | Flag::Frozen), type);
     }
     Parts values;
     for (std::uint64_t index = 0; index < count; ++index)
     {
         const std::uint64_t offset = index * bits / 8;
-        values.append(loadLane(element, offsetBy(address, offset),
-                               alignmentAt(info.alignment(), offset), info.flags));
+        values.append(
+            loadLane(element, offsetBy(address, offset), alignmentAt(alignment, offset), flags));
     }
-    define(target, values);
+    return values;
 }
 
-void FunctionLegalizer::lowerStore(Instruction instruction)
+void FunctionLegalizer::storeValue(Value value, Value address, std::uint64_t alignment, Flags flags)
 {
-    const InstructionInfo& info = source.info(instruction);
-    const Value value = source.operands(instruction)[0];
-    const Value address = single(source.operands(instruction)[1]);
-    if (!info.type.isVector())
+    const Type type = typeOf(value);
+    if (!type.isVector())
     {
-        storeScalar(info.type, lane(value, 0), address, info.alignment(), info.flags);
+        storeScalar(type, lane(value, 0), address, alignment, flags);
         return;
     }
-    const Type element = info.type.element();
+    const Type element = type.element();
     const std::uint64_t bits = bitsOf(element);
-    const std::uint64_t count = info.type.laneCount();
+    const std::uint64_t count = type.laneCount();
     if (bits % 8 != 0)
     {
-        storeBits(pack(value), address, bits * count, info.alignment(), info.flags);
+        storeBits(pack(value), address, bits * count, alignment, flags);
         return;
     }
     for (std::uint32_t index = 0; index < count; ++index)
     {
         const std::uint64_t offset = index * bits / 8;
         storeLane(element, lane(value, index), offsetBy(address, offset),
-                  alignmentAt(info.alignment(), offset), info.flags);
+                  alignmentAt(alignment, offset), flags);
     }
+}
+
+void FunctionLegalizer::lowerLoad(Instruction instruction)
+{
+    const InstructionInfo& info = source.info(instruction);
+    define(source.result(instruction), loadValue(info.type, single(source.operands(instruction)[0]),
+                                                 info.alignment(), info.flags));
+}
+
+void FunctionLegalizer::lowerStore(Instruction instruction)
+{
+    const InstructionInfo& info = source.info(instruction);
+    const auto operands = source.operands(instruction);
+    storeValue(operands[0], single(operands[1]), info.alignment(), info.flags);
 }
 
 // Lanes that are switched off use a place of their own instead, so there is no need to branch.

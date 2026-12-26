@@ -16,7 +16,23 @@ using lil::TargetOperands;
 
 // Modules
 
-bool Legalizer::isNeeded(const lil::Function& function)
+namespace
+{
+
+bool isDoubleFma(const lil::InstructionInfo& info)
+{
+    return info.opcode == lil::Opcode::Fma &&
+           info.type.element() == lil::Type::floatingPoint(FloatKind::F64);
+}
+
+bool hasDoubleFma(const CpuFeatures& features)
+{
+    return features.arch() != Arch::X86_64 || features.has(CpuFeature::Fma);
+}
+
+} // namespace
+
+bool Legalizer::isNeeded(const lil::Function& function, const CpuFeatures& features)
 {
     for (std::size_t index = 0; index < function.valueCapacity(); ++index)
     {
@@ -25,11 +41,21 @@ bool Legalizer::isNeeded(const lil::Function& function)
             return true;
         }
     }
+    if (!hasDoubleFma(features))
+    {
+        for (std::size_t index = 0; index < function.instructionCapacity(); ++index)
+        {
+            if (isDoubleFma(function.info(lil::Instruction(index))))
+            {
+                return true;
+            }
+        }
+    }
     return false;
 }
 
-Legalizer::Legalizer(const lil::Module& source)
-    : declarations(source.target()), runtime([&]() -> lil::Module&
+Legalizer::Legalizer(const lil::Module& source, const CpuFeatures& features)
+    : hasFma(hasDoubleFma(features)), declarations(source.target()), runtime([&]() -> lil::Module&
 {
     for (std::size_t index = 0; index < source.symbolCount(); ++index)
     {
@@ -65,23 +91,30 @@ Legalizer::Legalizer(const lil::Module& source)
 
 Legalizer::Legalized Legalizer::legalize(const lil::Function& function) const
 {
-    return FunctionLegalizer(function, declarations, runtime).run();
+    return FunctionLegalizer(function, declarations, runtime, hasFma).run();
 }
 
 // Functions
 
 FunctionLegalizer::FunctionLegalizer(const lil::Function& function, const lil::Module& declarations,
-                                     const RuntimeSymbols& runtime)
-    : FunctionLegalizer(function, declarations, runtime,
+                                     const RuntimeSymbols& runtime, bool canFuse)
+    : FunctionLegalizer(function, declarations, runtime, canFuse,
                         splitSignature(function.signature(), declarations.target()))
 {}
 
 FunctionLegalizer::FunctionLegalizer(const lil::Function& function, const lil::Module& declarations,
-                                     const RuntimeSymbols& runtime, SplitSignature&& split)
+                                     const RuntimeSymbols& runtime, bool canFuse,
+                                     SplitSignature&& split)
     : source(function), ownSplit(std::move(split)),
       result(declarations, function.symbol(), ownSplit.signature), builder(result), scratch(result),
-      math(result, builder, scratch, runtime)
+      math(result, builder, scratch, runtime), floats(result, builder, scratch, math),
+      hasFma(canFuse)
 {}
+
+bool FunctionLegalizer::hasOwn(const InstructionInfo& info) const
+{
+    return hasFma || !isDoubleFma(info);
+}
 
 void FunctionLegalizer::unsupported(std::string message)
 {
@@ -137,30 +170,35 @@ Legalizer::Legalized FunctionLegalizer::run()
 
 void FunctionLegalizer::receiveParameters()
 {
-    if (ownSplit.unsupported.isValid())
-    {
-        unsupported(std::format("passing `{}` to and from C is not supported yet",
-                                ownSplit.unsupported.toString()));
-    }
-    const auto incoming = result.parameters(result.entry());
-    std::size_t next = 0;
+    std::span<const Value> incoming = result.parameters(result.entry());
     if (ownSplit.hasResultsInMemory)
     {
-        resultMemory = incoming[next++];
+        resultMemory = incoming[0];
+        incoming = incoming.subspan(1);
     }
     const auto parameters = source.parameters();
     for (std::size_t index = 0; index < parameters.size(); ++index)
     {
         const Type type = typeOf(parameters[index]);
-        if (ownSplit.isInMemory[index])
+        if (ownSplit.parameters[index].form == PassForm::Memory)
         {
-            define(parameters[index], loadScalar(type, incoming[next++], 8, {}));
+            define(parameters[index], loadValue(type, incoming[0], naturalAlignment(type), {}));
+            incoming = incoming.subspan(1);
             continue;
         }
-        const std::size_t count = partTypes(type).size();
-        define(parameters[index], incoming.subspan(next, count));
-        next += count;
+        define(parameters[index], receive(type, ownSplit.parameters[index], incoming));
     }
+    scratch.releaseAll();
+}
+
+// Takes the next value from a list, however it travelled.
+FunctionLegalizer::Parts FunctionLegalizer::receive(Type type, const Passing& passing,
+                                                    std::span<const Value>& incoming)
+{
+    const std::size_t count = passing.form == PassForm::Whole ? 1 : partTypes(type).size();
+    const Parts values(incoming.first(count));
+    incoming = incoming.subspan(count);
+    return passing.form == PassForm::Whole ? fromWhole(passing.whole, values[0], type) : values;
 }
 
 std::span<const lil::Value> FunctionLegalizer::ownOperands(Instruction instruction) const
@@ -200,7 +238,8 @@ void FunctionLegalizer::lower(Instruction instruction)
     }
     const auto isPlain = [&](Value value) { return !isSplit(typeOf(value)); };
     const auto results = source.results(instruction);
-    if (std::ranges::all_of(ownOperands(instruction), isPlain) &&
+    if (hasOwn(source.info(instruction)) &&
+        std::ranges::all_of(ownOperands(instruction), isPlain) &&
         std::all_of(results.begin(), results.end(), isPlain))
     {
         copy(instruction);
@@ -353,35 +392,17 @@ void FunctionLegalizer::lowerSwitch(Instruction instruction)
 
 // Calls
 
-FunctionLegalizer::Value FunctionLegalizer::resultPlace(Value memory, std::size_t index)
-{
-    return offsetBy(memory, index * 8);
-}
-
-void FunctionLegalizer::storeResults(const Parts& values, Value memory)
-{
-    for (std::size_t index = 0; index < values.size(); ++index)
-    {
-        Value value = values[index];
-        const Type type = result.type(value);
-        if (type.isInt() && type.intWidth() < 64)
-        {
-            value = builder.convert(Opcode::ZExt, Type::integer(64), value);
-        }
-        builder.store(value, resultPlace(memory, index), 8);
-    }
-}
-
+// Reads all results from memory.
 FunctionLegalizer::Parts FunctionLegalizer::loadResults(std::span<const Type> types, Value memory)
 {
     Parts values;
-    for (std::size_t index = 0; index < types.size(); ++index)
+    std::uint64_t offset = 0;
+    for (const Type type : types)
     {
-        const Type type = types[index];
-        const bool isNarrow = type.isInt() && type.intWidth() < 64;
-        const Value value =
-            builder.load(isNarrow ? Type::integer(64) : type, resultPlace(memory, index), 8);
-        values.push(isNarrow ? builder.convert(Opcode::Trunc, type, value) : value);
+        const MemoryLayout layout = lil::memoryLayout(type, result.module().layout());
+        offset = alignTo(offset, layout.alignment);
+        values.append(loadValue(type, offsetBy(memory, offset), layout.alignment, {}));
+        offset += layout.size;
     }
     return values;
 }
@@ -396,11 +417,6 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
     const lil::Signature& signature = source.calleeSignature(instruction);
     const Target& target = result.module().target();
     const SplitSignature split = splitSignature(signature, target);
-    if (split.unsupported.isValid())
-    {
-        unsupported(std::format("passing `{}` to and from C is not supported yet",
-                                split.unsupported.toString()));
-    }
     auto arguments = ownOperands(instruction);
     Parts operands;
     if (isIndirect)
@@ -409,16 +425,11 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
         arguments = arguments.subspan(1);
     }
 
-    SmallVector<Type, 8> resultTypes;
-    for (const Type type : signature.results)
-    {
-        resultTypes.append(partTypes(type));
-    }
     Value memory;
     if (split.hasResultsInMemory)
     {
         // A tail call hands on the place that this function got.
-        memory = isTail ? resultMemory : scratch.take(resultTypes.size() * 8);
+        memory = isTail ? resultMemory : scratch.take(split.resultSize);
         operands.push(memory);
     }
     ArgumentCounter registers(target);
@@ -426,27 +437,38 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
     {
         if (parameter.pass != PassKind::ByValue)
         {
-            registers.take({parameter.type});
+            registers.next(parameter.type);
         }
     }
     for (std::size_t index = 0; index < arguments.size(); ++index)
     {
-        const Type type = typeOf(arguments[index]);
-        const auto values = parts(arguments[index]);
+        const Value argument = arguments[index];
         const bool isExtra = index >= signature.parameters.size();
-        if (isExtra && !registers.take(partTypes(type)) && isSplit(type))
+        const Passing passing =
+            isExtra ? registers.next(typeOf(argument)) : split.parameters[index];
+        if (passing.form == PassForm::Whole)
         {
-            unsupported(std::format("passing `{}` on the stack to a function with `...` is not "
-                                    "supported yet",
-                                    type.toString()));
+            operands.push(toWhole(passing.whole, argument));
         }
-        if (!isExtra && split.isInMemory[index])
+        else if (passing.form == PassForm::Memory)
         {
-            operands.push(math.spill(Words(values), type.isInt() ? type.intWidth() : 64,
-                                     Signedness::Unsigned));
-            continue;
+            if (isExtra)
+            {
+                unsupported(std::format("passing `{}` in memory to a function with `...` is not "
+                                        "supported yet",
+                                        typeOf(argument).toString()));
+            }
+            const Type type = typeOf(argument);
+            const std::uint64_t alignment = naturalAlignment(type);
+            const Value place =
+                scratch.take(lil::memoryLayout(type, result.module().layout()).size);
+            storeValue(argument, place, std::min<std::uint64_t>(alignment, 16), {});
+            operands.push(place);
         }
-        operands.append(values);
+        else
+        {
+            operands.append(parts(argument));
+        }
     }
 
     InstructionInfo info = source.info(instruction);
@@ -459,15 +481,22 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
     const auto results = source.results(instruction);
     if (!targets.empty())
     {
-        if (split.hasResultsInMemory)
+        const bool hasWhole = std::ranges::any_of(split.results, [](const Passing& passing)
+        { return passing.form == PassForm::Whole; });
+        if (split.hasResultsInMemory || hasWhole)
         {
-            // The results have to be read on the way to the next block.
+            // The results change their form on the way to the next block.
             const Block edge = result.addBlock();
+            Parts incoming;
+            for (const Type type : split.signature.results)
+            {
+                incoming.push(result.addParameter(edge, type));
+            }
             const TargetOperands next = targets[0];
             targets[0] = {.block = edge, .weight = next.weight};
             builder.emit(info, operands, targets);
             builder.setBlock(edge);
-            Parts all = loadResults(resultTypes, memory);
+            Parts all = receiveResults(signature, split, incoming, memory);
             all.append(next.arguments);
             builder.jump(next.block, all);
             return;
@@ -482,18 +511,12 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
     {
         return;
     }
-    Parts values;
-    if (split.hasResultsInMemory)
+    Parts incoming;
+    for (const Value value : result.results(call))
     {
-        values = loadResults(resultTypes, memory);
+        incoming.push(value);
     }
-    else
-    {
-        for (const Value value : result.results(call))
-        {
-            values.push(value);
-        }
-    }
+    const Parts values = receiveResults(signature, split, incoming, memory);
     std::span<const Value> rest = values;
     for (const Value value : results)
     {
@@ -503,17 +526,49 @@ void FunctionLegalizer::lowerCall(Instruction instruction)
     }
 }
 
+// The parts of all results of a call.
+FunctionLegalizer::Parts FunctionLegalizer::receiveResults(const lil::Signature& signature,
+                                                           const SplitSignature& split,
+                                                           std::span<const Value> incoming,
+                                                           Value memory)
+{
+    if (split.hasResultsInMemory)
+    {
+        return loadResults(signature.results, memory);
+    }
+    Parts values;
+    for (std::size_t index = 0; index < signature.results.size(); ++index)
+    {
+        values.append(receive(signature.results[index], split.results[index], incoming));
+    }
+    return values;
+}
+
 void FunctionLegalizer::lowerReturn(Instruction instruction)
 {
     Parts values;
-    for (const Value operand : source.operands(instruction))
+    std::uint64_t offset = 0;
+    const auto operands = source.operands(instruction);
+    for (std::size_t index = 0; index < operands.size(); ++index)
     {
-        values.append(parts(operand));
-    }
-    if (ownSplit.hasResultsInMemory)
-    {
-        storeResults(values, resultMemory);
-        values.clear();
+        const Value operand = operands[index];
+        const Passing& passing = ownSplit.results[index];
+        if (ownSplit.hasResultsInMemory)
+        {
+            const MemoryLayout layout =
+                lil::memoryLayout(typeOf(operand), result.module().layout());
+            offset = alignTo(offset, layout.alignment);
+            storeValue(operand, offsetBy(resultMemory, offset), layout.alignment, {});
+            offset += layout.size;
+        }
+        else if (passing.form == PassForm::Whole)
+        {
+            values.push(toWhole(passing.whole, operand));
+        }
+        else
+        {
+            values.append(parts(operand));
+        }
     }
     builder.ret(values);
 }

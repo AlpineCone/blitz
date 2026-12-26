@@ -2,6 +2,7 @@
 
 #include "blitz/base/arena.hpp"
 #include "blitz/lil/builder.hpp"
+#include "codegen/floatMath.hpp"
 #include "codegen/legalize.hpp"
 #include "codegen/livePlan.hpp"
 #include "codegen/splitSignature.hpp"
@@ -21,7 +22,7 @@ class FunctionLegalizer
 {
 public:
     FunctionLegalizer(const lil::Function& function, const lil::Module& declarations,
-                      const RuntimeSymbols& runtime);
+                      const RuntimeSymbols& runtime, bool canFuse);
 
     Legalizer::Legalized run();
 
@@ -37,7 +38,7 @@ private:
     // The function and its calls, in legalize.cpp
 
     FunctionLegalizer(const lil::Function& function, const lil::Module& declarations,
-                      const RuntimeSymbols& runtime, SplitSignature&& split);
+                      const RuntimeSymbols& runtime, bool canFuse, SplitSignature&& split);
     void receiveParameters();
     void lower(Instruction instruction);
     void copy(Instruction instruction);
@@ -51,10 +52,15 @@ private:
     void lowerSwitch(Instruction instruction);
     void lowerCall(Instruction instruction);
     void lowerReturn(Instruction instruction);
-    Value resultPlace(Value memory, std::size_t index);
-    // Puts the parts of all results into memory, and reads them.
-    void storeResults(const Parts& parts, Value memory);
+    Parts receive(Type type, const Passing& passing, std::span<const Value>& incoming);
+    Parts receiveResults(const lil::Signature& signature, const SplitSignature& split,
+                         std::span<const Value> incoming, Value memory);
     Parts loadResults(std::span<const Type> types, Value memory);
+
+    [[nodiscard]] std::uint64_t naturalAlignment(Type type) const
+    {
+        return lil::memoryLayout(type, result.module().layout()).alignment;
+    }
 
     // Values, in legalizeValues.cpp
 
@@ -78,13 +84,16 @@ private:
     Words pack(Value value);
     Parts unpack(const Words& words, Type type);
 
+    // Joins the parts for a call that wants them as one value, and splits them again.
+    Value toWhole(Type whole, Value value);
+    Parts fromWhole(Type whole, Value value, Type type);
+
     void lowerLanes(Instruction instruction);
     // An operation on a single lane.
     SmallVector<Words, 2> lowerElement(const InstructionInfo& info, std::span<const Type> types,
                                        std::span<const Words> operands);
-    Words convertInteger(const InstructionInfo& info, Type from, const Words& value);
-    Words integerToFloat(const InstructionInfo& info, Type from, const Words& value);
-    Words floatToInteger(const InstructionInfo& info, Type from, Value value);
+    // Whether the processor has an operation that some lack.
+    [[nodiscard]] bool hasOwn(const InstructionInfo& info) const;
 
     void lowerBitcast(Instruction instruction);
     void lowerExtract(Instruction instruction);
@@ -95,6 +104,8 @@ private:
     void lowerLoad(Instruction instruction);
     void lowerStore(Instruction instruction);
     void lowerMasked(Instruction instruction);
+    Parts loadValue(Type type, Value address, std::uint64_t alignment, lil::Flags flags);
+    void storeValue(Value value, Value address, std::uint64_t alignment, lil::Flags flags);
     // A scalar in memory of its own, which can end in padding.
     Words loadScalar(Type type, Value address, std::uint64_t alignment, lil::Flags flags);
     void storeScalar(Type type, const Words& value, Value address, std::uint64_t alignment,
@@ -120,12 +131,14 @@ private:
     lil::Builder builder;
     ScratchMemory scratch;
     WordMath math;
+    FloatMath floats;
 
     Arena arena;
     // The parts of each original value. Empty for a value that is not known yet.
     std::vector<std::span<const Value>> partsOf;
     SmallVector<Block, 0> blocks; // For each original block, the new one.
     LivePlan plan;
+    bool hasFma;        // For `f64`. An `f32` can use the larger type instead.
     Value resultMemory; // Where the caller wants the results.
     Instruction current;
     std::vector<GenerateError> errors;

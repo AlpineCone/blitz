@@ -1,9 +1,9 @@
-#include "runtime/numbers.hpp"
+#include "runtime/library.hpp"
 
 namespace blitz
 {
 
-const std::string_view NumberLibrary = R"(
+const std::string_view IntegerLibrary = R"(
 module numbers;
 
 // Wide integers are arrays of words with the lowest one first.
@@ -182,53 +182,6 @@ export void __blitz_divide(*u64 quotient, *u64 remainder, *const u64 left, *cons
     for (u64 i in 0..size) {
         remainder[i] = shift == 0 ? rest[i] : rest[i] >> shift | rest[i + 1] << (64 - shift);
     }
-}
-
-// The first 64 bits of a number that is not zero. The last one is also set if any bit behind
-// them is, so that rounding again gives the right result.
-u64 firstBits(*const u64 words, u64 size) {
-    const u64 shift = @leadingZeros(words[size - 1]);
-    u64 bits = words[size - 1] << shift;
-    if (size > 1) {
-        const u64 next = words[size - 2];
-        u64 rest = next << shift;
-        if (shift != 0) { bits |= next >> (64 - shift); }
-        for (u64 i in 0..size - 2) { rest |= words[i]; }
-        if (rest != 0) { bits |= 1; }
-    }
-    return bits;
-}
-
-export f64 __blitz_wordsToF64(*const u64 words, u64 count) {
-    const u64 size = usedWords(words, count);
-    if (size <= 1) { return words[0] as f64; }
-    const u64 exponent = (size - 1) * 64 - @leadingZeros(words[size - 1]);
-    if (exponent > 1023) { return @bitCast(f64, 0x7ff0000000000000 as u64); }
-    return (firstBits(words, size) as f64) * @bitCast(f64, exponent + 1023 << 52);
-}
-
-export f32 __blitz_wordsToF32(*const u64 words, u64 count) {
-    const u64 size = usedWords(words, count);
-    if (size <= 1) { return words[0] as f32; }
-    const u64 exponent = (size - 1) * 64 - @leadingZeros(words[size - 1]);
-    if (exponent > 127) { return @bitCast(f32, 0x7f800000 as u32); }
-    return (firstBits(words, size) as f32) * @bitCast(f32, (exponent + 127 << 23) as u32);
-}
-
-export void __blitz_f64ToWords(f64 value, *u64 words, u64 count) {
-    for (u64 i in 0..count) { words[i] = 0; }
-    const u64 bits = @bitCast(u64, value);
-    const u64 exponent = bits >> 52;
-    if (exponent < 1023) { return; }
-    const u64 fraction = bits & 0xfffffffffffff | 0x10000000000000;
-    if (exponent <= 1075) {
-        words[0] = fraction >> (1075 - exponent);
-        return;
-    }
-    const u64 place = (exponent - 1075) / 64;
-    const u64 shift = (exponent - 1075) % 64;
-    words[place] = fraction << shift;
-    if (shift != 0 && place + 1 < count) { words[place + 1] = fraction >> (64 - shift); }
 }
 )";
 

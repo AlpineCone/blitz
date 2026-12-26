@@ -203,17 +203,19 @@ private:
 class ModuleGenerator
 {
 public:
-    ModuleGenerator(const lil::Module& source) : module(source) {}
+    ModuleGenerator(const lil::Module& source, const CpuFeatures& cpu)
+        : module(source), features(cpu)
+    {}
 
     // Called from any thread, each with its own generator.
     FunctionCode generate(FunctionGenerator& generator, lil::Symbol symbol)
     {
         const lil::Function& function = *module.function(symbol);
-        if (!Legalizer::isNeeded(function))
+        if (!Legalizer::isNeeded(function, features))
         {
             return generator.generate(function);
         }
-        std::call_once(prepared, [&] { legalizer.emplace(module); });
+        std::call_once(prepared, [&] { legalizer.emplace(module, features); });
         std::optional<lil::Function> placed;
         if (function.hasFloating())
         {
@@ -243,6 +245,7 @@ public:
 
 private:
     const lil::Module& module;
+    const CpuFeatures& features;
     std::once_flag prepared;
     std::optional<Legalizer> legalizer;
 };
@@ -271,7 +274,7 @@ std::optional<object::Object> compile(const lil::Module& module, Diagnostics& di
         }
     }
     std::vector<FunctionCode> codes(functions.size());
-    ModuleGenerator work(module);
+    ModuleGenerator work(module, features);
     const auto generateRange = [&](std::size_t first, std::size_t end)
     {
         const std::unique_ptr<FunctionGenerator> generator = createFastGenerator(features);

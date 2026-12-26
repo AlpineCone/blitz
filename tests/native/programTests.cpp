@@ -193,7 +193,7 @@ const TestCase Programs("Native: programs do the same as in the interpreter", []
             {
                 continue;
             }
-            Interpreter interpreter(module);
+            Interpreter interpreter(module, {.vectorScale = 1});
             const Outcome outcome = interpreter.call(symbol, {});
             if (outcome.kind == OutcomeKind::Returned &&
                 std::ranges::all_of(outcome.values, isComparable))
@@ -219,10 +219,8 @@ const TestCase Programs("Native: programs do the same as in the interpreter", []
     // Shorten this list when the code generators learn more.
     test.expectEqual(
         unsupported,
-        std::string("bitcasts floatOperations intComparisons orderedComparisons "
-                    "unorderedComparisons wideIntegers callsUnknown catches exceptions passesOn "
-                    "throws uncaught uncaughtInNounwind longDouble chooses gathers laneByLane "
-                    "maskedMemory movesLanes packsBools poisonLanes reduces scalable "));
+        std::string(
+            "callsUnknown catches exceptions passesOn throws uncaught uncaughtInNounwind "));
 });
 
 } // namespace

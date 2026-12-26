@@ -2,6 +2,7 @@
 
 #include "blitz/lil/function.hpp"
 #include "blitz/lil/module.hpp"
+#include "blitz/target/cpuFeatures.hpp"
 #include "codegen/backend.hpp"
 #include "codegen/runtimeFunctions.hpp"
 
@@ -11,15 +12,16 @@ namespace blitz::codegen
 {
 
 // Rewrites functions so that they only use types that processors have: integers of up to 64 bits
-// and no vectors. A wide integer becomes several words, and a vector its lanes. Calls to the
-// runtime library do what would take too much code.
+// `f32`, `f64` and pointers. A wide integer becomes several words, a vector its lanes, and any
+// other float the integer with its bits. Calls to the runtime library do what would take too
+// much code.
 class Legalizer
 {
 public:
-    explicit Legalizer(const lil::Module& source);
+    Legalizer(const lil::Module& source, const CpuFeatures& features);
 
     // Whether the function has to be rewritten.
-    [[nodiscard]] static bool isNeeded(const lil::Function& function);
+    [[nodiscard]] static bool isNeeded(const lil::Function& function, const CpuFeatures& features);
 
     struct Legalized
     {
@@ -36,6 +38,7 @@ public:
     [[nodiscard]] const lil::Module& module() const { return declarations; }
 
 private:
+    bool hasFma;
     lil::Module declarations;
     RuntimeSymbols runtime;
 };

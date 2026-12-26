@@ -4,7 +4,7 @@
 #include "codegen/runtimeFunctions.hpp"
 #include "driver/runtimeLibrary.hpp"
 #include "object/merge.hpp"
-#include "runtime/numbers.hpp"
+#include "runtime/library.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -38,7 +38,8 @@ bool isNumberFunction(std::string_view name)
 Object compileNumbers(const Target& target, const codegen::CompileOptions& options)
 {
     SourceManager sources;
-    const SourceFile file = sources.addFile("numbers.hil", std::string(NumberLibrary));
+    const SourceFile file =
+        sources.addFile("numbers.hil", std::string(IntegerLibrary).append(FloatLibrary));
     Diagnostics diagnostics;
     const std::unique_ptr<hil::Module> source = hil::parse(sources, file, target, diagnostics);
     const std::unique_ptr<lil::Module> module =

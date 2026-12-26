@@ -10,61 +10,68 @@ using lil::Type;
 struct Description
 {
     std::string_view name;
-    SmallVector<Type, 5> parameters = {};
-    SmallVector<Type, 2> results = {};
+    // `w` for a word, `f` for the two words of a float, and `p` for a pointer.
+    std::string_view parameters;
+    std::string_view results; // The same, and `b` for a condition.
 };
 
-constexpr Type Word = Type::integer(64);
-constexpr Type Pointer = Type::pointer();
-constexpr Type F32 = Type::floatingPoint(FloatKind::F32);
-constexpr Type F64 = Type::floatingPoint(FloatKind::F64);
+constexpr std::array<Description, RuntimeFunctionCount> Descriptions = {{
+    {"__blitz_multiply", "pppww", ""},
+    {"__blitz_divide", "ppppw", ""},
+    {"__blitz_divide128", "ff", "f"},
+    {"__blitz_remainder128", "ff", "f"},
+    {"__blitz_floatAdd", "wff", "f"},
+    {"__blitz_floatMultiply", "wff", "f"},
+    {"__blitz_floatDivide", "wff", "f"},
+    {"__blitz_floatRemainder", "wff", "f"},
+    {"__blitz_floatMultiplyAdd", "wp", "f"},
+    {"__blitz_floatSquareRoot", "wf", "f"},
+    {"__blitz_floatRound", "wfw", "f"},
+    {"__blitz_floatCompare", "wff", "w"},
+    {"__blitz_floatLimit", "wffww", "f"},
+    {"__blitz_floatConvert", "wwf", "f"},
+    {"__blitz_floatClass", "wf", "w"},
+    {"__blitz_floatFromWords", "wpww", "f"},
+    {"__blitz_floatToWords", "wfpww", "b"},
+}};
 
-Description describe(RuntimeFunction function)
+SmallVector<Type, 8> typesFrom(std::string_view letters)
 {
-    switch (function)
+    SmallVector<Type, 8> types;
+    for (const char letter : letters)
     {
-    case RuntimeFunction::Multiply:
-        return {"__blitz_multiply", {Pointer, Pointer, Pointer, Word, Word}, {}};
-    case RuntimeFunction::Divide:
-        return {"__blitz_divide", {Pointer, Pointer, Pointer, Pointer, Word}, {}};
-    case RuntimeFunction::Divide128:
-        return {"__blitz_divide128", {Word, Word, Word, Word}, {Word, Word}};
-    case RuntimeFunction::Remainder128:
-        return {"__blitz_remainder128", {Word, Word, Word, Word}, {Word, Word}};
-    case RuntimeFunction::WordsToF32:
-        return {"__blitz_wordsToF32", {Pointer, Word}, {F32}};
-    case RuntimeFunction::WordsToF64:
-        return {"__blitz_wordsToF64", {Pointer, Word}, {F64}};
-    case RuntimeFunction::F64ToWords:
-        return {"__blitz_f64ToWords", {F64, Pointer, Word}, {}};
+        types.push(letter == 'p'   ? Type::pointer()
+                   : letter == 'b' ? Type::boolean()
+                                   : Type::integer(64));
+        if (letter == 'f')
+        {
+            types.push(Type::integer(64));
+        }
     }
-    return {};
+    return types;
 }
 
 } // namespace
 
 std::string_view runtimeName(RuntimeFunction function)
 {
-    return describe(function).name;
+    return Descriptions[static_cast<std::size_t>(function)].name;
 }
 
 RuntimeSymbols::RuntimeSymbols(lil::Module& module)
 {
     for (std::size_t index = 0; index < RuntimeFunctionCount; ++index)
     {
-        const Description description = describe(static_cast<RuntimeFunction>(index));
+        const Description& description = Descriptions[index];
         symbols[index] = module.find(description.name);
         if (!symbols[index].isValid())
         {
             lil::Signature signature;
-            for (const Type type : description.parameters)
+            for (const Type type : typesFrom(description.parameters))
             {
                 signature.parameters.push({.type = type});
             }
-            for (const Type type : description.results)
-            {
-                signature.results.push(type);
-            }
+            signature.results.append(typesFrom(description.results));
             symbols[index] =
                 module.addFunction(description.name, signature, lil::Linkage::Export).symbol();
         }

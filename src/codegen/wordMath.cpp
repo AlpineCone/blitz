@@ -297,6 +297,13 @@ Words WordMath::product(const Words& left, const Words& right, std::size_t count
         for (std::size_t column = 0; column < size && row + column < count; ++column)
         {
             Value& sum = sums[row + column];
+            if (isZero(right[column]) && row + column + 1 != count)
+            {
+                const auto [word, next] = builder.chain(Opcode::AddCarry, sum, carry, none);
+                sum = word;
+                carry = builder.convert(Opcode::ZExt, Type::integer(64), next);
+                continue;
+            }
             if (row + column + 1 == count)
             {
                 // Nobody needs the upper half.
