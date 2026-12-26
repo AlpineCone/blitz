@@ -24,6 +24,8 @@ blitzAddTest(targetTests target/targetTests.cpp)
 blitzAddTest(typeTests types/typeTests.cpp)
 
 # The float tests change the rounding mode of the processor.
-if(NOT MSVC)
+if(MSVC)
+    target_compile_options(floatTests PRIVATE /fp:strict)
+else()
     target_compile_options(floatTests PRIVATE -frounding-math -ffp-contract=off)
 endif()

@@ -2,6 +2,7 @@
 #include "blitz/types/typeTable.hpp"
 #include "support/test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <tuple>

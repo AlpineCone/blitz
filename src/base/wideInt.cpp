@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <bit>
 #include <format>
+#include <functional>
+#include <utility>
 
 namespace blitz
 {

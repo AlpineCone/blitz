@@ -3,10 +3,12 @@
 #include "blitz/base/floatValue.hpp"
 #include "support/test.hpp"
 
+#include <array>
 #include <bit>
 #include <cfenv>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <limits>
 
 #if defined(__x86_64__) && defined(__linux__)

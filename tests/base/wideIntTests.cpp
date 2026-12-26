@@ -1,6 +1,7 @@
 #include "blitz/base/wideInt.hpp"
 #include "support/test.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <string>
 

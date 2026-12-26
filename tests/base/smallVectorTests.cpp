@@ -1,6 +1,7 @@
 #include "blitz/base/smallVector.hpp"
 #include "support/test.hpp"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 

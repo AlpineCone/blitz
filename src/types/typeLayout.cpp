@@ -1,6 +1,7 @@
 #include "blitz/types/typeLayout.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <format>
 #include <numeric>

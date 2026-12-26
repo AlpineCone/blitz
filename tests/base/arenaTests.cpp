@@ -2,6 +2,7 @@
 #include "support/test.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 namespace blitz::testing
 {
