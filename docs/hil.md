@@ -40,7 +40,7 @@ Comments start with `//` and end with the line. Names consist of letters, digits
 
 Inside quotes, `\n` `\t` `\r` `\0` `\'` `\"` `\\` and `\x41` are escapes. A text literal has the type `*const [N]u8`. A zero byte that `N` does not count follows it, so C functions can read it.
 
-Number literals have no type of their own. They take the type that their place asks for, and it is an error if the value does not fit. Calculations with only literals happen exactly.
+Number literals have no type of their own. They take the type that their place asks for, and it is an error if the value does not fit. Calculations with only literals happen exactly. In `good ? 1 : 2` and `-(good ? 1 : 2)`, the numbers take the type that the place asks for too.
 
 ## Types
 
@@ -77,7 +77,16 @@ error ParseError { Empty, BadDigit }
 variant Shape { f32 circle; (f32, f32) rectangle; void empty; }
 ```
 
-A struct has the layout of C, unless `packed` removes all padding or `reorder` lets Blitz sort the fields. A packed struct stores a `u4` in exactly four bits. The integer behind an enum is `i32` unless the enum names another.
+A struct has the layout of C, unless `packed` removes all padding or `reorder` lets Blitz sort the fields. A packed struct stores a `u4` in exactly four bits. Its fields that do not fill whole bytes have no address. The integer behind an enum is `i32` unless the enum names another.
+
+C sees the other types like this:
+
+| Type | In C |
+| --- | --- |
+| `[]T` | A struct of the pointer and the length |
+| `(A, B)` | A struct of the members |
+| `E!T` | A struct of a 32-bit number and the value. The number is 0 for a value, or the position of the error in its set, starting at 1 |
+| A variant | A struct of a number and a union. The number is the position of the case, starting at 0, in 8 bits, or in 16 for more than 256 cases |
 
 ## Declarations
 

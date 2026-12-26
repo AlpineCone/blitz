@@ -27,9 +27,9 @@ Node BodyParser::errorHere(std::string message)
 BodyParser::Nesting::Nesting(BodyParser& owner) : parser(owner)
 {
     // Each level needs some space on the stack.
-    constexpr std::uint32_t Limit = 1000;
+    constexpr std::uint32_t limit = 1000;
     ++parser.depth;
-    if (parser.depth > Limit)
+    if (parser.depth > limit)
     {
         parser.cursor.fail(parser.cursor.currentLocation(), "this code is nested too deeply");
     }

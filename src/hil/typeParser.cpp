@@ -22,10 +22,10 @@ bool BodyParser::isAtType(std::size_t distance) const
     {
         return false;
     }
-    constexpr std::array<std::string_view, 14> TypeWords = {
+    constexpr std::array<std::string_view, 14> typeWords = {
         "bf16", "bool",  "f128",  "f16", "f32",   "f64",  "f80",
         "fn",   "isize", "never", "raw", "usize", "void", ""};
-    if (std::ranges::find(TypeWords, word) != TypeWords.end())
+    if (std::ranges::find(typeWords, word) != typeWords.end())
     {
         return true;
     }
@@ -198,11 +198,11 @@ Type BodyParser::readBaseType()
         return {};
     }
     cursor.advance();
-    constexpr std::pair<std::string_view, FloatKind> Floats[] = {
+    constexpr std::pair<std::string_view, FloatKind> floats[] = {
         {"bf16", FloatKind::BF16}, {"f16", FloatKind::F16}, {"f32", FloatKind::F32},
         {"f64", FloatKind::F64},   {"f80", FloatKind::F80}, {"f128", FloatKind::F128},
     };
-    for (const auto& [name, kind] : Floats)
+    for (const auto& [name, kind] : floats)
     {
         if (word == name)
         {

@@ -24,6 +24,12 @@ namespace blitz
 namespace
 {
 
+void* pointerTo(std::uint64_t address)
+{
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the loader works with numbers.
+    return reinterpret_cast<void*>(static_cast<std::uintptr_t>(address));
+}
+
 // Finds something in the libraries of this process.
 void* findInProcess(const std::string& name)
 {
@@ -103,7 +109,7 @@ bool Jit::add(const hil::Module& module, Diagnostics& diagnostics)
 void* Jit::find(std::string_view name) const
 {
     const auto known = state->addresses.find(std::string(name));
-    return known != state->addresses.end() ? reinterpret_cast<void*>(known->second) : nullptr;
+    return known != state->addresses.end() ? pointerTo(known->second) : nullptr;
 }
 
 } // namespace blitz

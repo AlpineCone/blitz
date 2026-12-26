@@ -75,11 +75,11 @@ std::string TokenCursor::decode(const Token& token)
             continue;
         }
         const char escape = content[++index];
-        constexpr std::string_view Letters = "ntr0'\"\\";
-        constexpr std::string_view Meanings("\n\t\r\0'\"\\", 7);
-        if (const std::size_t found = Letters.find(escape); found != std::string_view::npos)
+        constexpr std::string_view letters = "ntr0'\"\\";
+        constexpr std::string_view meanings("\n\t\r\0'\"\\", 7);
+        if (const std::size_t found = letters.find(escape); found != std::string_view::npos)
         {
-            result += Meanings[found];
+            result += meanings[found];
             continue;
         }
         const int high = index + 1 < content.size() ? hexDigit(content[index + 1]) : -1;

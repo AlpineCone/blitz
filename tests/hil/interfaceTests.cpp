@@ -116,7 +116,7 @@ extern "C"
 
     std::int64_t cppBytes(std::int64_t n, Bytes v)
     {
-        return n + v.items[0] * 10000 + v.items[1] * 100 + v.items[2];
+        return n + v.items[0] * std::int64_t{10000} + v.items[1] * std::int64_t{100} + v.items[2];
     }
 
     Bytes cppMakeBytes(std::int64_t n)
@@ -183,7 +183,7 @@ extern "C"
 
     std::int64_t cppLarge(std::int32_t a, Large v, std::int32_t b)
     {
-        return v.a + v.b * 10 + v.c * 100 + a - b;
+        return v.a + v.b * 10 + v.c * std::int64_t{100} + a - b;
     }
 
     Large cppMakeLarge(std::int64_t n)

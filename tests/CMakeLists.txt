@@ -73,6 +73,9 @@ if(TARGET blitzTool AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
 
     blitzAddInterfaceTest(nativeInterfaceTests native/interface.lil native/interfaceTests.cpp)
     blitzAddInterfaceTest(hilInterfaceTests hil/interface.hil hil/interfaceTests.cpp)
+    add_test(NAME frontendExample COMMAND frontendExample)
+    set_tests_properties(frontendExample PROPERTIES
+                         PASS_REGULAR_EXPRESSION "In memory, the sum is 60\\.")
 endif()
 blitzAddTest(linkTests link/linkTests.cpp native/nativeProgram.cpp)
 target_include_directories(linkTests PRIVATE ${PROJECT_SOURCE_DIR}/src)

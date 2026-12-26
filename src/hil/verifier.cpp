@@ -526,7 +526,7 @@ bool hasEffect(const NodeData& node)
 // needs some space on the stack for each level.
 bool verifyShape(const Module& module, Symbol symbol, const Body& body, Diagnostics& diagnostics)
 {
-    constexpr std::uint32_t Limit = 2000;
+    constexpr std::uint32_t limit = 2000;
     const auto fail = [&](Node node, const std::string& message)
     {
         report(module, symbol, body.location(node), message, diagnostics);
@@ -539,7 +539,7 @@ bool verifyShape(const Module& module, Symbol symbol, const Body& body, Diagnost
     {
         const Node node(index - 1);
         const std::uint32_t level = levels[node.index()];
-        if (level > Limit)
+        if (level > limit)
         {
             return fail(node, "this code is nested too deeply");
         }

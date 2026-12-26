@@ -327,7 +327,7 @@ lil::Value FunctionLowering::loadBits(const Place& place, lil::Type type)
         if (chunk.offset != 0)
         {
             loaded = builder.binary(lil::Opcode::Shl, loaded,
-                                    function.intConstant(whole, chunk.offset * 8));
+                                    function.intConstant(whole, std::int64_t{chunk.offset} * 8));
         }
         value = value.isValid() ? builder.bitOr(value, loaded) : loaded;
     }
@@ -379,7 +379,7 @@ void FunctionLowering::storeBits(const Place& place, lil::Type type, lil::Value 
         if (chunk.offset != 0)
         {
             piece = builder.binary(lil::Opcode::ShrU, piece,
-                                   function.intConstant(whole, chunk.offset * 8));
+                                   function.intConstant(whole, std::int64_t{chunk.offset} * 8));
         }
         if (part != whole)
         {

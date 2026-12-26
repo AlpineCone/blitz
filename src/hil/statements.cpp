@@ -273,7 +273,13 @@ bool NodeBuilder::checkCoverage(Type type, std::span<const Node> cases)
             const bool isRange = kindOf(label) == NodeKind::Range;
             const Node first = isRange ? body.child(label, 0) : label;
             const Node last = isRange ? body.child(label, 1) : label;
-            intervals.push_back({*constantInteger(first), *constantInteger(last), label});
+            const auto start = constantInteger(first);
+            const auto end = constantInteger(last);
+            if (!start || !end)
+            {
+                continue; // `switchCase` allows only constants.
+            }
+            intervals.push_back({*start, *end, label});
             if (intervals.back().first.compare(intervals.back().last, signedness) > 0)
             {
                 errorAt(label, "this range is empty");

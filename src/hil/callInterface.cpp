@@ -294,7 +294,8 @@ private:
         made.parameters.emplace();
         for (const Leaf& leaf : shape.leaves)
         {
-            addValue({.type = leaf.type, .extension = isC ? extensionOf(type) : NoExtension});
+            addValue(
+                {.type = leaf.type, .extension = isC ? extensionOf(type) : lil::Extension::None});
         }
     }
 
@@ -305,8 +306,6 @@ private:
         return vectorCount + vectors <= VectorRegisters &&
                generalCount + plan.pieces.size() - vectors <= GeneralRegisters;
     }
-
-    static constexpr lil::Extension NoExtension = lil::Extension::None;
 
     // C compilers expect small integers to fill 32 bits.
     [[nodiscard]] lil::Extension extensionOf(Type type) const
@@ -319,7 +318,7 @@ private:
         const Type number = types.kind(type) == TypeKind::Enum ? types.element(type) : type;
         if (types.kind(number) != TypeKind::Int || types.intBits(number) >= 32)
         {
-            return NoExtension;
+            return lil::Extension::None;
         }
         return types.signedness(number) == Signedness::Signed ? lil::Extension::Sign
                                                               : lil::Extension::Zero;

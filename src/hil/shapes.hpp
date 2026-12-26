@@ -46,7 +46,7 @@ public:
     std::size_t firstLeaf(Type composite, std::size_t member);
 
 private:
-    static constexpr std::size_t MostLeaves = 4;
+    static constexpr std::size_t mostLeaves = 4;
 
     Shape compute(Type type);
     bool addPart(Shape& shape, Type part, std::uint64_t bitOffset);

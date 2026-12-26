@@ -574,7 +574,7 @@ Leaves FunctionLowering::lowerConvert(Node node)
         lowerToMemory(operand);
         return poison(item.type);
     }
-    const Leaves value = lowerValue(operand);
+    Leaves value = lowerValue(operand);
     if (!isReachable)
     {
         return poison(item.type);

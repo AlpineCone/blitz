@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(Blitz VERSION 0.1.0 LANGUAGES CXX)
 
 option(BLITZ_BUILD_TESTS "Build the Blitz tests" ${PROJECT_IS_TOP_LEVEL})
-option(BLITZ_BUILD_TOOLS "Build the blitz command" ${PROJECT_IS_TOP_LEVEL})
+option(BLITZ_BUILD_TOOLS "Build the blitz command and the examples" ${PROJECT_IS_TOP_LEVEL})
 option(BLITZ_ENABLE_CHECKS "Check internal invariants at run time" OFF)
 option(BLITZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(BLITZ_SANITIZE "" CACHE STRING "Sanitizers to enable, such as address,undefined or thread")
@@ -111,6 +111,7 @@ target_link_libraries(blitz PUBLIC Threads::Threads ${CMAKE_DL_LIBS} PRIVATE bli
 
 if(BLITZ_BUILD_TOOLS)
     add_subdirectory(tools)
+    add_subdirectory(examples)
 endif()
 
 if(BLITZ_BUILD_TESTS)

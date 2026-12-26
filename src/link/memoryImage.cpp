@@ -17,6 +17,7 @@ using namespace object;
 
 constexpr std::uint64_t AddressSize = 8;
 constexpr std::uint64_t JumpSize = 8;
+constexpr std::uint64_t CodeMargin = 16;
 
 // The parts of an image, in this order. Each one starts at a new page.
 enum class Part : std::uint8_t
@@ -126,6 +127,9 @@ private:
             const std::uint64_t start = offset;
             if (part == static_cast<std::size_t>(Part::Code))
             {
+                // Programs built with Clang's checks for function pointers read the bytes in front
+                // of a function, so something has to be there.
+                offset += CodeMargin;
                 jumpOffset = offset;
                 offset += tableSize * JumpSize;
             }

@@ -529,7 +529,7 @@ void FunctionLowering::lowerForRange(Node node)
 // Goes to the case that has the value, or to `other`.
 void FunctionLowering::lowerSelector(Node node, std::span<Join> cases, Join& other)
 {
-    constexpr std::uint64_t MostSingleValues = 16;
+    constexpr std::uint64_t mostSingleValues = 16;
     const auto children = body.children(node);
     const lil::Value value = lowerScalar(children[0]);
     if (!isReachable)
@@ -559,7 +559,7 @@ void FunctionLowering::lowerSelector(Node node, std::span<Join> cases, Join& oth
             WideInt first = numberOf(body.child(label, 0));
             const WideInt last = numberOf(body.child(label, 1));
             const WideInt distance = last - first;
-            if (distance.toUnsigned().value_or(MostSingleValues) < MostSingleValues)
+            if (distance.toUnsigned().value_or(mostSingleValues) < mostSingleValues)
             {
                 for (; first != last; first += WideInt::one(first.width()))
                 {

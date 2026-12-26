@@ -335,8 +335,8 @@ int start(std::span<char* const> arguments)
     {
         return build(arguments[2], arguments.subspan(3));
     }
-    constexpr std::string_view Commands[] = {"check", "format", "lower", "run", "jit"};
-    if (arguments.size() != 3 || std::ranges::find(Commands, command) == std::end(Commands))
+    constexpr std::string_view commands[] = {"check", "format", "lower", "run", "jit"};
+    if (arguments.size() != 3 || std::ranges::find(commands, command) == std::end(commands))
     {
         return showUsage();
     }

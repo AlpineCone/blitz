@@ -222,6 +222,7 @@ public:
             lowering.lowerFunction(function);
         }
         std::vector<lil::Symbol> initializers;
+        initializers.reserve(order.size());
         for (const Symbol global : order)
         {
             initializers.push_back(lowering.addInitializer(global));

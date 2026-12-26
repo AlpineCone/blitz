@@ -11,6 +11,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blitz::testing
 {
@@ -34,18 +35,18 @@ bool add(Jit& jit, std::string_view text, std::string& errors)
     return isReady;
 }
 
-std::int32_t callbackSum = 0;
+std::int32_t CallbackSum = 0;
 
 void callback(std::int32_t number)
 {
-    callbackSum += number;
+    CallbackSum += number;
 }
 
 const TestCase Calls("JIT: calls in both directions", [](Test& test)
 {
     Jit jit;
     jit.define("callback", &callback);
-    jit.define("callbackSum", static_cast<const void*>(&callbackSum));
+    jit.define("callbackSum", static_cast<const void*>(&CallbackSum));
     std::string errors;
     const bool isReady = add(jit, R"(
 struct Point { i32 x; f64 y; }
@@ -86,9 +87,9 @@ export *i32 counterAddress() { return &counter; }
     };
 
     test.expect(jit.function<double(Point)>("useStruct")({.x = 4, .y = 2.5}) == 10);
-    callbackSum = 0;
+    CallbackSum = 0;
     jit.function<void()>("callBack")();
-    test.expectEqual(callbackSum, 1111);
+    test.expectEqual(CallbackSum, 1111);
     test.expectEqual(jit.function<std::int32_t()>("readSum")(), 1111);
     test.expectEqual(jit.function<std::size_t(const char*)>("length")("hello"), std::size_t{5});
     std::array<char, 20> text = {};
@@ -146,6 +147,17 @@ const TestCase Mistakes("JIT: explains what is wrong", [](Test& test)
 });
 
 #endif
+
+const TestCase OtherMachine("JIT: refuses code for another machine", [](Test& test)
+{
+    const bool isArm = Target::host().arch == Arch::AArch64;
+    const hil::Module module(*Target::parse(isArm ? "x86_64-linux-gnu" : "aarch64-linux"));
+    Diagnostics diagnostics;
+    Jit jit;
+    test.expect(!jit.add(module, diagnostics));
+    const std::vector<Diagnostic> messages = diagnostics.take();
+    test.expect(messages.size() == 1 && messages[0].message.starts_with("this module is for "));
+});
 
 } // namespace
 } // namespace blitz::testing

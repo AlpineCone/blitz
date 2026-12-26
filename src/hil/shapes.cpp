@@ -55,7 +55,7 @@ Type partType(const Module& module, Type composite, std::size_t position)
 bool Shapes::addPart(Shape& shape, Type part, std::uint64_t bitOffset)
 {
     const Shape& inner = of(part);
-    if (inner.isMemory || shape.leaves.size() + inner.leaves.size() > MostLeaves)
+    if (inner.isMemory || shape.leaves.size() + inner.leaves.size() > mostLeaves)
     {
         return false;
     }

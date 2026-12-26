@@ -602,8 +602,8 @@ void BodyPrinter::printValue(Node node, int weakest, Context context)
     }
     case NodeKind::Unary:
     {
-        constexpr std::string_view Signs[] = {"-", "~", "!"};
-        write(signOf(Signs, item.detailAs<UnaryOperator>()));
+        constexpr std::string_view signs[] = {"-", "~", "!"};
+        write(signOf(signs, item.detailAs<UnaryOperator>()));
         printValue(children[0], strength::Unary, Context::Unknown);
         break;
     }

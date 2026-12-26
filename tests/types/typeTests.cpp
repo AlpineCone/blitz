@@ -208,7 +208,7 @@ const TestCase Composite("TypeLayouts: lays out the other composite types", [](T
                                           VariantCase{name("square"), types.array(3, fixture.f32)},
                                           VariantCase{name("empty"), types.voidType()}});
     test.expect(layouts.layout(shape) == MemoryLayout{16, 4});
-    test.expect(std::ranges::equal(*layouts.partOffsets(shape), std::array{12 * 8, 0}));
+    test.expect(std::ranges::equal(*layouts.partOffsets(shape), std::array{0, 4 * 8}));
 
     const Type errors = types.declareErrorSet(name("Problem"));
     test.expect(layouts.layout(types.errorResult(errors, fixture.u64)) == MemoryLayout{16, 8});
