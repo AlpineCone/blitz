@@ -2,9 +2,11 @@
 
 #include "blitz/base/handle.hpp"
 
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -33,6 +35,17 @@ constexpr std::uint64_t hashValue(std::string_view text)
 {
     std::uint64_t hash = text.size();
     std::size_t position = 0;
+    if !consteval
+    {
+        // The same as below, with whole words.
+        for (; position + sizeof(std::uint64_t) <= text.size(); position += sizeof(std::uint64_t))
+        {
+            std::uint64_t word = 0;
+            std::memcpy(&word, text.data() + position, sizeof(word));
+            hash = combineHash(
+                hash, std::endian::native == std::endian::little ? word : std::byteswap(word));
+        }
+    }
     while (position < text.size())
     {
         std::uint64_t word = 0;

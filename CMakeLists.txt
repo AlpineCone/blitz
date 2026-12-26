@@ -99,9 +99,25 @@ add_library(blitz
     src/lil/tokenReader.cpp
     src/lil/type.cpp
     src/lil/verifier.cpp
-    src/link/linkExecutable.cpp
+    src/base/mappedFile.cpp
+    src/link/debugSymbols.cpp
+    src/link/dynamicTables.cpp
+    src/link/inputFile.cpp
+    src/link/inputs.cpp
+    src/link/layout.cpp
+    src/link/link.cpp
+    src/link/linkerSymbols.cpp
     src/link/memoryImage.cpp
+    src/link/problems.cpp
+    src/link/references.cpp
     src/link/relocation.cpp
+    src/link/resolve.cpp
+    src/link/sections.cpp
+    src/link/symbol.cpp
+    src/link/tables.cpp
+    src/link/unwind.cpp
+    src/link/versionScript.cpp
+    src/link/x86Relocations.cpp
     src/object/elf.cpp
     src/object/merge.cpp
     src/runtime/floats.cpp

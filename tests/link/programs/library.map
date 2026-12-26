@@ -1,0 +1,14 @@
+LIBRARY_1
+{
+    global:
+        library*;
+        _Z*Library*;
+        _Z*library*; # Functions with C++ names.
+    local:
+        libraryNotExported;
+        *;
+};
+
+LIBRARY_2
+{
+} LIBRARY_1;

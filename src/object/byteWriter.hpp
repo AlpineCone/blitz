@@ -3,11 +3,14 @@
 #include "blitz/target/dataLayout.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace blitz::object
@@ -29,6 +32,16 @@ public:
     void write(std::span<const std::uint8_t> data)
     {
         bytes.insert(bytes.end(), data.begin(), data.end());
+    }
+
+    // Writes a structure that has the layout of the file.
+    template <typename Entry>
+        requires(std::is_trivially_copyable_v<Entry> && alignof(Entry) == 1 &&
+                 std::is_class_v<Entry>)
+    void writeEntry(const Entry& entry)
+    {
+        const auto data = std::bit_cast<std::array<std::uint8_t, sizeof(Entry)>>(entry);
+        write(std::span<const std::uint8_t>(data));
     }
 
     void writeZeros(std::uint64_t count) { bytes.resize(bytes.size() + count); }

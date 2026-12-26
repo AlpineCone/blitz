@@ -5,8 +5,9 @@ set_target_properties(blitzOptions PROPERTIES EXPORT_NAME options)
 if(MSVC)
     # CMake enables exceptions by default, which clashes with the options below.
     string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    # C4324 warns about every type that asks for a cache line of its own.
     target_compile_options(blitzOptions INTERFACE
-        /W4 /permissive- /utf-8 /Zc:preprocessor /Zc:__cplusplus /GR- /EHs-c-)
+        /W4 /wd4324 /permissive- /utf-8 /Zc:preprocessor /Zc:__cplusplus /GR- /EHs-c-)
     target_compile_definitions(blitzOptions INTERFACE _HAS_EXCEPTIONS=0 NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     target_compile_options(blitzOptions INTERFACE

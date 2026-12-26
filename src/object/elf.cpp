@@ -1,106 +1,29 @@
 #include "object/elf.hpp"
 
 #include "blitz/object/elf.hpp"
+#include "object/byteWriter.hpp"
 
 #include <format>
 #include <limits>
+#include <utility>
 
 namespace blitz::object
 {
 namespace elf
 {
 
-void write(ByteWriter& out, const FileHeader& header, Arch arch)
+Machine machineOf(Arch arch)
 {
-    constexpr std::uint8_t identification[16] = {0x7f, 'E', 'L', 'F', 2, 1, 1};
-    out.write(identification);
-    out.write(static_cast<std::uint16_t>(header.type));
-    const std::uint16_t machine = arch == Arch::X86_64 ? 62 : arch == Arch::AArch64 ? 183 : 243;
-    out.write(machine);
-    out.write(std::uint32_t{1});
-    out.write(header.entry);
-    out.write(header.segmentOffset);
-    out.write(header.sectionOffset);
-    out.write(std::uint32_t{0}); // Flags
-    out.write(static_cast<std::uint16_t>(FileHeaderSize));
-    out.write(static_cast<std::uint16_t>(SegmentHeaderSize));
-    out.write(header.segmentCount);
-    out.write(static_cast<std::uint16_t>(SectionHeaderSize));
-    out.write(header.sectionCount);
-    out.write(header.nameSection);
-}
-
-void write(ByteWriter& out, const SectionHeader& header)
-{
-    out.write(header.name);
-    out.write(static_cast<std::uint32_t>(header.type));
-    out.write(header.flags);
-    out.write(header.address);
-    out.write(header.offset);
-    out.write(header.size);
-    out.write(header.link);
-    out.write(header.info);
-    out.write(header.alignment);
-    out.write(header.entrySize);
-}
-
-void write(ByteWriter& out, const SegmentHeader& header)
-{
-    out.write(static_cast<std::uint32_t>(header.type));
-    out.write(header.flags);
-    out.write(header.offset);
-    out.write(header.address);
-    out.write(header.address);
-    out.write(header.fileSize);
-    out.write(header.memorySize);
-    out.write(header.alignment);
-}
-
-void write(ByteWriter& out, const SymbolData& symbol, std::uint32_t name, std::uint16_t section,
-           std::uint64_t value)
-{
-    const unsigned binding = symbol.binding == Binding::Local    ? 0
-                             : symbol.binding == Binding::Global ? 1
-                                                                 : 2;
-    const unsigned kind = !symbol.isDefined() && symbol.kind != SymbolKind::ThreadLocal ? 0
-                          : symbol.kind == SymbolKind::Function                         ? 2
-                          : symbol.kind == SymbolKind::Data                             ? 1
-                          : symbol.kind == SymbolKind::ThreadLocal                      ? 6
-                                                                                        : 0;
-    const unsigned visibility = symbol.visibility == SymbolVisibility::Hidden      ? 2
-                                : symbol.visibility == SymbolVisibility::Protected ? 3
-                                                                                   : 0;
-    out.write(name);
-    out.write(static_cast<std::uint8_t>(binding << 4 | kind));
-    out.write(static_cast<std::uint8_t>(visibility));
-    out.write(section);
-    out.write(value);
-    out.write(symbol.size);
-}
-
-std::uint64_t sectionFlags(SectionKind kind)
-{
-    switch (kind)
+    switch (arch)
     {
-    case SectionKind::Code:
-        return Loaded | Executable;
-    case SectionKind::ReadOnly:
-        return Loaded;
-    case SectionKind::RelocatedReadOnly:
-    case SectionKind::Data:
-        return Loaded | Writable;
-    case SectionKind::ThreadData:
-        return Loaded | Writable | ThreadLocal;
+    case Arch::X86_64:
+        return Machine::X86_64;
+    case Arch::AArch64:
+        return Machine::AArch64;
+    default:
+        return Machine::RiscV;
     }
-    return 0;
 }
-
-} // namespace elf
-
-namespace
-{
-
-using namespace elf;
 
 std::uint32_t relocationType(RelocationKind kind)
 {
@@ -117,7 +40,52 @@ std::uint32_t relocationType(RelocationKind kind)
     case RelocationKind::X86ThreadOffset32:
         return 23;
     }
-    return 0;
+    std::unreachable();
+}
+
+} // namespace elf
+
+namespace
+{
+
+using namespace elf;
+
+std::uint64_t sectionFlags(SectionKind kind)
+{
+    switch (kind)
+    {
+    case SectionKind::Code:
+        return Loaded | Executable;
+    case SectionKind::ReadOnly:
+        return Loaded;
+    case SectionKind::RelocatedReadOnly:
+    case SectionKind::Data:
+        return Loaded | Writable;
+    case SectionKind::ThreadData:
+        return Loaded | Writable | PerThread;
+    }
+    std::unreachable();
+}
+
+SymbolEntry symbolEntry(const SymbolData& symbol)
+{
+    SymbolEntry entry;
+    const SymbolBinding binding = symbol.binding == Binding::Local    ? SymbolBinding::Local
+                                  : symbol.binding == Binding::Global ? SymbolBinding::Global
+                                                                      : SymbolBinding::Weak;
+    const bool isThreadLocal = symbol.kind == SymbolKind::ThreadLocal;
+    entry.setInfo(binding, isThreadLocal                         ? SymbolType::ThreadLocal
+                           : !symbol.isDefined()                 ? SymbolType::None
+                           : symbol.kind == SymbolKind::Function ? SymbolType::Function
+                           : symbol.kind == SymbolKind::Data     ? SymbolType::Data
+                                                                 : SymbolType::None);
+    entry.other = std::to_underlying(
+        symbol.visibility == SymbolVisibility::Hidden      ? Visibility::Hidden
+        : symbol.visibility == SymbolVisibility::Protected ? Visibility::Protected
+                                                           : Visibility::Default);
+    entry.value = symbol.offset;
+    entry.size = symbol.size;
+    return entry;
 }
 
 } // namespace
@@ -126,8 +94,7 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
 {
     // Section numbers: none, then for each group its list, then the sections of the object,
     // their relocations, and the tables.
-    constexpr std::size_t mostSections = 0xff00;
-    if (object.sections.size() * 3 + 8 > mostSections)
+    if (object.sections.size() > std::numeric_limits<std::uint32_t>::max() / 4)
     {
         return failure("the object has too many sections for one file");
     }
@@ -147,7 +114,10 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
     // Local symbols come first. Declared symbols that nothing uses are left out.
     ByteWriter symbols;
     NameTable symbolNames;
-    symbols.writeZeros(SymbolSize);
+    symbols.writeEntry(SymbolEntry());
+    ByteWriter extendedSections; // For section numbers that the symbols have no space for.
+    extendedSections.write(std::uint32_t{0});
+    bool needsExtended = false;
     std::vector<std::uint32_t> symbolNumbers(object.symbols.size());
     std::uint32_t symbolCount = 1;
     std::uint32_t localCount = 1;
@@ -164,8 +134,13 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
             symbolNumbers[index] = symbolCount++;
             const std::uint32_t section =
                 symbol.isDefined() ? sectionNumber(symbol.section.index()) : 0;
-            write(symbols, symbol, symbolNames.add(symbol.name),
-                  static_cast<std::uint16_t>(section), symbol.offset);
+            const bool isExtended = section >= FirstReservedSection;
+            needsExtended |= isExtended;
+            SymbolEntry entry = symbolEntry(symbol);
+            entry.name = symbolNames.add(symbol.name);
+            entry.section = isExtended ? ExtendedSection : static_cast<std::uint16_t>(section);
+            symbols.writeEntry(entry);
+            extendedSections.write(isExtended ? section : std::uint32_t{0});
         }
         if (wantsLocal)
         {
@@ -174,7 +149,7 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
     }
 
     ByteWriter file;
-    file.writeZeros(FileHeaderSize);
+    file.writeEntry(FileHeader());
     NameTable sectionNames;
     std::vector<SectionHeader> headers(1);
     const auto addSection =
@@ -219,7 +194,7 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
                     .link = symbolTable,
                     .info = symbolNumbers[section.group.index()],
                     .alignment = 4,
-                    .entrySize = 4},
+                    .entrySize = std::uint64_t{4}},
                    ".group", members.bytes);
     }
     for (const SectionData& section : object.sections)
@@ -238,7 +213,7 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
         addSection({.type = SectionType::Content, .flags = flags, .alignment = section.alignment},
                    section.name, section.bytes);
         file.writeZeros(section.zeroTail);
-        headers.back().size += section.zeroTail;
+        headers.back().size = section.size();
     }
     for (std::size_t index = 0; index < object.sections.size(); ++index)
     {
@@ -250,26 +225,35 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
         ByteWriter relocations;
         for (const Relocation& relocation : section.relocations)
         {
-            relocations.write(relocation.offset);
-            relocations.write(std::uint64_t{symbolNumbers[relocation.symbol.index()]} << 32 |
-                              relocationType(relocation.kind));
-            relocations.write(static_cast<std::uint64_t>(relocation.addend));
+            relocations.writeEntry(
+                RelocationEntry{.offset = relocation.offset,
+                                .type = relocationType(relocation.kind),
+                                .symbol = symbolNumbers[relocation.symbol.index()],
+                                .addend = relocation.addend});
         }
         addSection({.type = SectionType::Relocations,
                     .flags = InfoIsSection | (section.group.isValid() ? InGroup : 0),
                     .link = symbolTable,
                     .info = sectionNumber(index),
                     .alignment = 8,
-                    .entrySize = RelocationSize},
+                    .entrySize = sizeof(RelocationEntry)},
                    std::format(".rela{}", section.name), relocations.bytes);
     }
     addSection({.type = SectionType::Symbols,
                 .link = symbolTable + 1,
                 .info = localCount,
                 .alignment = 8,
-                .entrySize = SymbolSize},
+                .entrySize = sizeof(SymbolEntry)},
                ".symtab", symbols.bytes);
     addSection({.type = SectionType::Names}, ".strtab", symbolNames.bytes);
+    if (needsExtended)
+    {
+        addSection({.type = SectionType::ExtendedSections,
+                    .link = symbolTable,
+                    .alignment = 4,
+                    .entrySize = 4},
+                   ".symtab_shndx", extendedSections.bytes);
+    }
     // Tells that the program needs no executable stack.
     addSection({.type = SectionType::Content}, ".note.GNU-stack", {});
     const std::uint32_t namesName = sectionNames.add(".shstrtab");
@@ -278,18 +262,26 @@ Result<std::vector<std::uint8_t>> writeElf(const Object& object)
 
     file.align(8);
     const std::uint64_t headerOffset = file.size();
+    const auto count = static_cast<std::uint32_t>(headers.size());
+    FileHeader start{.machine = machineOf(object.target.arch), .sectionOffset = headerOffset};
+    if (count < FirstReservedSection)
+    {
+        start.sectionCount = static_cast<std::uint16_t>(count);
+        start.nameSection = static_cast<std::uint16_t>(count - 1);
+    }
+    else
+    {
+        headers[0].size = count;
+        headers[0].link = count - 1;
+        start.nameSection = ExtendedSection;
+    }
     for (const SectionHeader& header : headers)
     {
-        write(file, header);
+        file.writeEntry(header);
     }
-    ByteWriter start;
-    write(start,
-          FileHeader{.type = FileType::Relocatable,
-                     .sectionOffset = headerOffset,
-                     .sectionCount = static_cast<std::uint16_t>(headers.size()),
-                     .nameSection = static_cast<std::uint16_t>(headers.size() - 1)},
-          object.target.arch);
-    std::ranges::copy(start.bytes, file.bytes.begin());
+    ByteWriter beginning;
+    beginning.writeEntry(start);
+    std::ranges::copy(beginning.bytes, file.bytes.begin());
     return std::move(file.bytes);
 }
 
