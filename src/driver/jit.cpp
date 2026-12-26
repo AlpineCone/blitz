@@ -1,7 +1,7 @@
 #include "blitz/driver/jit.hpp"
 
-#include "blitz/codegen/compile.hpp"
 #include "blitz/hil/lower.hpp"
+#include "driver/runtimeLibrary.hpp"
 #include "link/memoryImage.hpp"
 
 #include <cstdint>
@@ -66,7 +66,7 @@ bool Jit::add(const lil::Module& module, Diagnostics& diagnostics)
                                           target.toString(), host.toString()));
         return false;
     }
-    const std::optional<object::Object> object = codegen::compile(
+    const std::optional<object::Object> object = compileComplete(
         module, diagnostics,
         {.features = state->options.features ? state->options.features : CpuFeatures::host(),
          .executor = state->options.executor});
