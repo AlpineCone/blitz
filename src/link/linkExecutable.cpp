@@ -80,7 +80,7 @@ public:
         {
             error(std::format("no object defines `{}`, where the program starts", options.entry));
         }
-        if (hasErrors)
+        if (!entry || hasErrors)
         {
             return std::nullopt;
         }

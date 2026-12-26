@@ -15,13 +15,13 @@ inline constexpr std::uint64_t SectionHeaderSize = 64;
 inline constexpr std::uint64_t SymbolSize = 24;
 inline constexpr std::uint64_t RelocationSize = 24;
 
-enum class FileType : std::uint16_t
+enum class FileType : std::uint8_t
 {
     Relocatable = 1,
     Executable = 2
 };
 
-enum class SectionType : std::uint32_t
+enum class SectionType : std::uint8_t
 {
     None = 0,
     Content = 1,

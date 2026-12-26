@@ -11,7 +11,7 @@ namespace blitz::object
 {
 
 using Section = Handle<struct SectionTag>;
-using Symbol = Handle<struct SymbolTag>;
+using Symbol = Handle<struct ObjectSymbolTag>;
 
 enum class SectionKind : std::uint8_t
 {

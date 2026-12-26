@@ -381,7 +381,7 @@ void FastGenerator::generateReturn(Instruction instruction)
                      Address{.base = Register::Rbp, .displacement = structReturnSlot});
     }
     usesExit = true;
-    if (currentPosition + 1 != plan->order().size())
+    if (currentPosition + 1 != plan.order().size())
     {
         encoder.jump(exitLabel);
     }
@@ -401,7 +401,7 @@ bool FastGenerator::needsArguments(Instruction instruction, std::size_t target) 
     const auto arguments = function->targetArguments(instruction, target);
     for (std::size_t index = 0; index < parameters.size(); ++index)
     {
-        if (parameters[index] != arguments[index] && plan->useCount(parameters[index]) != 0)
+        if (parameters[index] != arguments[index] && plan.useCount(parameters[index]) != 0)
         {
             return true;
         }
@@ -417,7 +417,7 @@ void FastGenerator::writeTargetArguments(Instruction instruction, std::size_t ta
     const auto slotAt = [](std::int32_t offset)
     { return Address{.base = Register::Rbp, .displacement = offset}; };
     const auto isUnused = [&](std::size_t index)
-    { return parameters[index] == arguments[index] || plan->useCount(parameters[index]) == 0; };
+    { return parameters[index] == arguments[index] || plan.useCount(parameters[index]) == 0; };
     // A jump back can give a parameter the old value of another one. These are read first, so
     // that no write comes before a read.
     const auto readsParameter = [&](std::size_t index)
@@ -487,16 +487,16 @@ void FastGenerator::writeTargetArguments(Instruction instruction, std::size_t ta
 
 void FastGenerator::jumpToBlock(lil::Block block)
 {
-    encoder.jump(blockLabels[plan->position(block)]);
+    encoder.jump(blockLabels[plan.position(block)]);
 }
 
 void FastGenerator::generateBranch(Instruction instruction)
 {
     const auto targets = function->targets(instruction);
     const auto isNext = [&](std::size_t index)
-    { return plan->position(targets[index].block) == currentPosition + 1; };
+    { return plan.position(targets[index].block) == currentPosition + 1; };
     const auto labelOf = [&](std::size_t index)
-    { return blockLabels[plan->position(targets[index].block)]; };
+    { return blockLabels[plan.position(targets[index].block)]; };
     // Leaves the block, after everything that needs the flags.
     const auto leaveTo = [&](std::size_t index)
     {
@@ -552,7 +552,7 @@ void FastGenerator::generateSwitch(Instruction instruction)
         const bool needsStep = needsArguments(instruction, index);
         hasArguments |= needsStep;
         labels.push(needsStep ? encoder.newLabel()
-                              : blockLabels[plan->position(targets[index].block)]);
+                              : blockLabels[plan.position(targets[index].block)]);
     }
     moveScratch = hasArguments ? newGeneral() : Register::None;
     SmallVector<Case, 16> cases;

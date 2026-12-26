@@ -192,6 +192,68 @@ entry:
                      std::string("no object defines `begin`, where the program starts\n"));
 });
 
+const TestCase Library("Link: programs get the library functions that they use", [](Test& test)
+{
+    SourceManager sources;
+    Diagnostics diagnostics;
+    const SourceFile file = sources.addFile("test.lil", R"(
+extern fn @puts(ptr) -> i32
+extern fn @putchar(i32) -> i32
+extern fn @malloc(i64) -> ptr
+extern fn @free(ptr)
+extern fn @memcpy(ptr, ptr, i64) -> ptr
+const @text { bytes "in memory\00" }
+
+// Uses every size twice, so that the second block comes from the list of free ones.
+export fn @main() -> i32 {
+entry:
+    %x = call @puts(@text)
+    br loop(0, 0)
+loop(i64 %i, i32 %reused):
+    %size = shl.i64 3, %i
+    %a = call @malloc(%size)
+    %last = sub.i64 %size, 1
+    %end = ptr.add %a, %last
+    store.i8 1, %end
+    call @free(%a)
+    %b = call @malloc(%size)
+    %c = call @malloc(%size)
+    store.i8 2, %c
+    %same = cmp.eq.ptr %a, %b
+    %other = cmp.ne.ptr %b, %c
+    %good = and.i1 %same, %other
+    %one = zext.i32 %good
+    %count = add.i32 %reused, %one
+    %next = add.i64 %i, 1
+    %again = cmp.lt.u.i64 %next, 24
+    br %again, loop(%next, %count), done
+done:
+    %copy = call @malloc(10)
+    %y = call @memcpy(%copy, @text, 10)
+    %z = call @puts(%copy)
+    %w = call @putchar(33)
+    %huge = call @malloc(-1)
+    %failed = cmp.eq.ptr %huge, null
+    %more = zext.i32 %failed
+    %result = add.i32 %count, %more
+    ret %result
+}
+)");
+    const std::unique_ptr<lil::Module> module =
+        lil::parse(sources, file, diagnostics, *Target::parse("x86_64-linux-gnu"));
+    const auto executable = buildExecutable(*module, diagnostics);
+    for (const Diagnostic& diagnostic : diagnostics.take())
+    {
+        test.expect(false, diagnostic.message);
+    }
+    if (executable && CanRunNative)
+    {
+        const RunResult result = runNative(*executable);
+        test.expectEqual(result.output, std::string("in memory\nin memory\n!"));
+        test.expectEqual(result.end, std::string("exit 25"));
+    }
+});
+
 const TestCase SameOutput("Link: the output does not depend on the threads", [](Test& test)
 {
     std::string text = "export fn @main() -> i32 {\nentry:\n    ret 0\n}\n";

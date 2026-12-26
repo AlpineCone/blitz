@@ -15,7 +15,8 @@ namespace blitz::codegen
 class LivePlan
 {
 public:
-    explicit LivePlan(const lil::Function& function);
+    // Describes this function from now on. Reuses the memory from the one before.
+    void begin(const lil::Function& function);
 
     // The reachable blocks, each after the blocks that dominate it.
     [[nodiscard]] std::span<const lil::Block> order() const { return blockOrder; }

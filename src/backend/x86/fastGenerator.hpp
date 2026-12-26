@@ -253,7 +253,7 @@ private:
 
     // The function in progress
     const lil::Function* function = nullptr;
-    std::optional<codegen::LivePlan> plan;
+    codegen::LivePlan plan;
     std::uint32_t currentPosition = 0;
     Instruction currentInstruction;
     // An operation without code of its own, because the next one includes it.

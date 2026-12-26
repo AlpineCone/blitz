@@ -44,8 +44,8 @@ extern "C"
     using Floats = double(double, double, double, double, double, double, double, double, double,
                           float, double);
 
-    int cppCounter = 100;
-    thread_local constinit int cppThreadCounter = 5;
+    int CppCounter = 100;
+    thread_local constinit int CppThreadCounter = 5;
 
     std::int64_t cppMix(std::int8_t a, float b, std::uint16_t c, double d, std::int64_t e,
                         const char* f, std::int32_t g, std::uint8_t h, std::int32_t i, float j,
@@ -133,9 +133,9 @@ extern "C"
     int lilCounters();
     Pair lilTailCall(std::int64_t a, std::int64_t b);
 
-    extern int lilCounter;
-    extern thread_local constinit int lilThreadCounter;
-    extern const void* const lilTable[3];
+    extern int LilCounter;
+    extern thread_local constinit int LilThreadCounter;
+    extern const void* const LilTable[3];
 
 } // extern "C"
 
@@ -211,15 +211,15 @@ const TestCase Calls("Native: LIL calls C functions as the convention requires",
 
 const TestCase Variables("Native: LIL and C++ share variables", [](Test& test)
 {
-    lilCounter = 8;
-    test.expectEqual(lilThreadCounter, 9);
-    lilThreadCounter = 20;
+    LilCounter = 8;
+    test.expectEqual(LilThreadCounter, 9);
+    LilThreadCounter = 20;
     test.expectEqual(lilCounters(), 121);
-    test.expectEqual(cppCounter, 101);
-    test.expectEqual(cppThreadCounter, 15);
-    test.expect(lilTable[0] == reinterpret_cast<const void*>(&lilMix));
-    test.expect(lilTable[1] == reinterpret_cast<const void*>(&cppPair));
-    test.expect(lilTable[2] == &lilCounter);
+    test.expectEqual(CppCounter, 101);
+    test.expectEqual(CppThreadCounter, 15);
+    test.expect(LilTable[0] == reinterpret_cast<const void*>(&lilMix));
+    test.expect(LilTable[1] == reinterpret_cast<const void*>(&cppPair));
+    test.expect(LilTable[2] == &LilCounter);
 });
 
 } // namespace

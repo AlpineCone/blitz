@@ -124,8 +124,7 @@ private:
         case WidthRule::Any:
             return {Bits8, Bits16, Bits32, Bits64};
         case WidthRule::Wide:
-            return info.rmWidth == 8 ? std::vector{Bits16, Bits32, Bits64}
-                                     : std::vector{Bits16, Bits32, Bits64};
+            return {Bits16, Bits32, Bits64};
         case WidthRule::RexW:
             if (info.form == Form::Lea || info.form == Form::Cmpxchg16b ||
                 info.form == Form::MovRegImm64 || info.form == Form::MovsxdRegRm32)
@@ -386,8 +385,7 @@ private:
             const auto isSmall = value <= 0xffffffff;
             const auto isLong = value == 0xffffffff7fffffff;
             add(std::format("{} {}, {}", isLong ? "movabs" : "mov", isSmall ? "r10d" : "r10",
-                            isSmall ? static_cast<std::int64_t>(value)
-                                    : static_cast<std::int64_t>(value)));
+                            static_cast<std::int64_t>(value)));
         }
         encoder.emitLocked(Form::XaddRmReg, Width::Bits16, Address{.base = Register::R8},
                            Register::Rdx);

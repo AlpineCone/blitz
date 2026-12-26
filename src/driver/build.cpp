@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <format>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>

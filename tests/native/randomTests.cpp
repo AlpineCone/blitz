@@ -27,7 +27,7 @@ public:
     explicit ProgramGenerator(std::uint64_t seed)
         : OperationGenerator(seed, true), module(*Target::parse("x86_64-linux-gnu"))
     {
-        std::vector<std::uint8_t> bytes(SlotSize);
+        std::vector<std::uint8_t> bytes(slotSize);
         for (std::uint8_t& byte : bytes)
         {
             byte = static_cast<std::uint8_t>(random.next());
@@ -65,7 +65,7 @@ public:
     Module module;
 
 private:
-    static constexpr std::uint64_t SlotSize = 64;
+    static constexpr std::uint64_t slotSize = 64;
 
     std::vector<Type> anyTypes(std::uint64_t limit)
     {
@@ -118,9 +118,9 @@ private:
         places = {function->address(global)};
         for (std::uint64_t slot = random.below(3); slot != 0; --slot)
         {
-            const Value place = function->addSlot(SlotSize, random.flip() ? 16 : 64);
+            const Value place = function->addSlot(slotSize, random.flip() ? 16 : 64);
             const Value byte = pick(Type::integer(8));
-            builder.memory(Opcode::MemFill, place, byte, number(SlotSize), 16);
+            builder.memory(Opcode::MemFill, place, byte, number(slotSize), 16);
             places.push_back(place);
         }
         addStatements(builder, 0);
@@ -207,7 +207,7 @@ private:
     Value anyAddress(Builder& builder, std::uint64_t size)
     {
         const Value place = places[random.below(places.size())];
-        const std::uint64_t count = SlotSize / size;
+        const std::uint64_t count = slotSize / size;
         if (random.flip())
         {
             return builder.pointerAdd(place, number(random.below(count) * size));
@@ -266,7 +266,7 @@ private:
 
     void addBlockOperation(Builder& builder)
     {
-        const std::uint64_t half = SlotSize / 2;
+        const std::uint64_t half = slotSize / 2;
         const Value size = random.flip()
                                ? number(random.below(half + 1))
                                : builder.bitAnd(pick(Type::integer(64)), number(half - 1));
@@ -575,7 +575,7 @@ std::string check(std::uint64_t seed, const Module& module,
         return {};
     }
     const std::string path =
-        std::filesystem::temp_directory_path() / std::format("blitzSeed{}.lil", seed);
+        (std::filesystem::temp_directory_path() / std::format("blitzSeed{}.lil", seed)).string();
     std::ofstream(path) << print(module);
     std::size_t place = 0;
     while (place < std::min(expected.output.size(), result.output.size()) &&

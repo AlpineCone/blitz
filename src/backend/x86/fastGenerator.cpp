@@ -88,7 +88,7 @@ codegen::FunctionCode FastGenerator::generate(const lil::Function& newFunction)
     if (errors.empty())
     {
         receiveParameters();
-        for (std::uint32_t position = 0; position < plan->order().size(); ++position)
+        for (std::uint32_t position = 0; position < plan.order().size(); ++position)
         {
             generateBlock(position);
         }
@@ -114,8 +114,8 @@ void FastGenerator::start(const lil::Function& newFunction)
     joined = {};
     code.clear();
     encoder.clear();
-    plan.emplace(newFunction);
-    tracker.begin(*plan, newFunction.valueCapacity(), PreservedSize);
+    plan.begin(newFunction);
+    tracker.begin(plan, newFunction.valueCapacity(), PreservedSize);
     structReturnSlot = 0;
     scratchSlot = 0;
     usesExit = false;
@@ -131,7 +131,7 @@ void FastGenerator::start(const lil::Function& newFunction)
         slotOffsets.push(lowest + static_cast<std::int32_t>(extra));
     }
     blockLabels.clear();
-    for (std::size_t count = plan->order().size(); count > 0; --count)
+    for (std::size_t count = plan.order().size(); count > 0; --count)
     {
         blockLabels.push(encoder.newLabel());
     }
@@ -164,7 +164,7 @@ void FastGenerator::receiveParameters()
                               Address{.base = Register::Rbp, .displacement = structReturnSlot},
                               place.reg);
         }
-        if (plan->useCount(parameter) == 0 || pass == PassKind::ByValue)
+        if (plan.useCount(parameter) == 0 || pass == PassKind::ByValue)
         {
             continue;
         }
@@ -182,7 +182,7 @@ void FastGenerator::receiveParameters()
     for (std::size_t index = 0; index < parameters.size(); ++index)
     {
         if (signature.parameters[index].pass == PassKind::ByValue &&
-            plan->useCount(parameters[index]) != 0)
+            plan.useCount(parameters[index]) != 0)
         {
             const Register reg = newGeneral();
             encoder.emit(Form::Lea, Width::Bits64, reg,
@@ -198,12 +198,12 @@ void FastGenerator::receiveParameters()
 
 void FastGenerator::generateBlock(std::uint32_t position)
 {
-    const lil::Block block = plan->order()[position];
+    const lil::Block block = plan.order()[position];
     // Registers survive from the block above if there is no other way to get here.
     bool keepsRegisters = position == 0;
-    if (position != 0 && plan->edgeCount(block) == 1)
+    if (position != 0 && plan.edgeCount(block) == 1)
     {
-        lil::forEachSuccessor(*function, plan->order()[position - 1],
+        lil::forEachSuccessor(*function, plan.order()[position - 1],
                               [&](lil::Block successor) { keepsRegisters |= successor == block; });
     }
     currentPosition = position;
@@ -232,7 +232,7 @@ bool FastGenerator::canJoinNext(Instruction instruction) const
     }
     const Value result = function->result(instruction);
     const Instruction next = function->next(instruction);
-    if (!next.isValid() || plan->useCount(result) != 1)
+    if (!next.isValid() || plan.useCount(result) != 1)
     {
         return false;
     }
@@ -262,7 +262,7 @@ void FastGenerator::generateInstruction(Instruction instruction)
     }
     if (lil::operationInfo(opcode).isPure())
     {
-        const auto isUnused = [&](Value result) { return plan->useCount(result) == 0; };
+        const auto isUnused = [&](Value result) { return plan.useCount(result) == 0; };
         if (std::ranges::all_of(function->results(instruction), isUnused))
         {
             tracker.consume(operands);

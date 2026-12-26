@@ -11,8 +11,14 @@ namespace blitz::codegen
 using lil::Block;
 using lil::Value;
 
-LivePlan::LivePlan(const lil::Function& function)
+void LivePlan::begin(const lil::Function& function)
 {
+    blockOrder.clear();
+    positions.clear();
+    edgeCounts.clear();
+    loops.clear();
+    loopOf.clear();
+    lifetimes.clear();
     findOrder(function);
     findLoops(function);
     findLifetimes(function);

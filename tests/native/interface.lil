@@ -8,12 +8,12 @@ extern fn @cppByValue(i32, ptr byval(24, 8), i32) -> i64
 extern fn @cppReturnsLarge(ptr sret(24, 8), i64)
 extern fn @cppIsAligned(i64) -> i32
 extern fn @snprintf(ptr, i64, ptr, ...) -> i32
-extern var @cppCounter
-extern var threadlocal @cppThreadCounter
+extern var @CppCounter
+extern var threadlocal @CppThreadCounter
 
-export var @lilCounter align 4 { i32 7 }
-export var threadlocal @lilThreadCounter align 4 { i32 9 }
-export const @lilTable align 8 { ptr @lilMix, ptr @cppPair, ptr @lilCounter }
+export var @LilCounter align 4 { i32 7 }
+export var threadlocal @LilThreadCounter align 4 { i32 9 }
+export const @LilTable align 8 { ptr @lilMix, ptr @cppPair, ptr @LilCounter }
 const @format { bytes "%d %.3f %s %lld %.1f\00" }
 const @word { bytes "word\00" }
 
@@ -99,14 +99,14 @@ entry:
 
 export fn @lilCounters() -> i32 {
 entry:
-    %a = load.i32 @cppCounter
+    %a = load.i32 @CppCounter
     %b = add.i32 %a, 1
-    store.i32 %b, @cppCounter
-    %place = tls.addr @cppThreadCounter
+    store.i32 %b, @CppCounter
+    %place = tls.addr @CppThreadCounter
     %c = load.i32 %place
     %d = add.i32 %c, 10
     store.i32 %d, %place
-    %own = tls.addr @lilThreadCounter
+    %own = tls.addr @LilThreadCounter
     %e = load.i32 %own
     %r = add.i32 %b, %e
     ret %r

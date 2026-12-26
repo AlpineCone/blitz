@@ -7,6 +7,7 @@
 #include "support/test.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <format>
 #include <fstream>
