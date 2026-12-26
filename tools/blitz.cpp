@@ -1,6 +1,10 @@
 #include "blitz/base/diagnostics.hpp"
 #include "blitz/base/threadPool.hpp"
 #include "blitz/driver/build.hpp"
+#include "blitz/driver/jit.hpp"
+#include "blitz/hil/lower.hpp"
+#include "blitz/hil/text.hpp"
+#include "blitz/hil/verifier.hpp"
 #include "blitz/lil/interpreter.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
@@ -31,10 +35,14 @@ void write(std::FILE* stream, std::string_view text)
 
 constexpr std::string_view Usage =
     "Usage:\n"
-    "  blitz check <file.lil>              Report every error in the file\n"
-    "  blitz format <file.lil>             Print the file in its usual form\n"
-    "  blitz run <file.lil>                Run `@main` in the interpreter\n"
-    "  blitz build <file.lil> [options]    Make a static executable that starts with `@main`\n"
+    "  blitz check <file>              Report every error in the file\n"
+    "  blitz format <file>             Print the file in its usual form\n"
+    "  blitz lower <file.hil>          Print the file as LIL\n"
+    "  blitz run <file>                Run `main` in the interpreter\n"
+    "  blitz jit <file>                Run `main` as machine code, without making a file\n"
+    "  blitz build <file> [options]    Make a static executable that starts with `main`\n"
+    "\n"
+    "Files that end with `.hil` hold HIL, and all others hold LIL.\n"
     "\n"
     "Options of `build`:\n"
     "  -o <file>       Where to write the result\n"
@@ -54,30 +62,50 @@ int fail(std::string_view message)
     return 1;
 }
 
-std::unique_ptr<lil::Module> load(const std::string& path)
+// A program in one of the two languages.
+struct Program
+{
+    std::unique_ptr<hil::Module> hil = nullptr; // Null for LIL.
+    std::unique_ptr<lil::Module> lil = nullptr;
+};
+
+// Checks the whole program, and leaves out both parts if something is wrong.
+Program load(const std::string& path)
 {
     std::ifstream stream(path, std::ios::binary);
     if (!stream)
     {
         fail(std::format("cannot read {}", path));
-        return nullptr;
+        return {};
     }
     SourceManager sources;
     const SourceFile file =
         sources.addFile(path, std::string(std::istreambuf_iterator<char>(stream),
                                           std::istreambuf_iterator<char>()));
     Diagnostics diagnostics;
-    std::unique_ptr<lil::Module> module = lil::parse(sources, file, diagnostics, Target::host());
-    if (module != nullptr)
+    Program program;
+    if (path.ends_with(".hil"))
     {
-        lil::verify(*module, diagnostics);
+        program.hil = hil::parse(sources, file, Target::host(), diagnostics);
+        if (program.hil != nullptr && hil::verify(*program.hil, diagnostics))
+        {
+            program.lil = hil::lower(*program.hil, diagnostics);
+        }
+    }
+    else
+    {
+        program.lil = lil::parse(sources, file, diagnostics, Target::host());
+    }
+    if (program.lil != nullptr)
+    {
+        lil::verify(*program.lil, diagnostics);
     }
     const bool hasErrors = diagnostics.hasErrors();
     for (const Diagnostic& diagnostic : diagnostics.take())
     {
         write(stderr, formatDiagnostic(diagnostic, sources));
     }
-    return hasErrors ? nullptr : std::move(module);
+    return hasErrors ? Program() : std::move(program);
 }
 
 // Defines the few functions of the C library that small programs need.
@@ -165,7 +193,7 @@ int run(const lil::Module& module)
     const lil::Function* function = symbol.isValid() ? module.function(symbol) : nullptr;
     if (function == nullptr || !function->signature().parameters.empty())
     {
-        return fail("the file needs a function `@main` without parameters");
+        return fail("the file needs a function `main` without parameters");
     }
     lil::Interpreter interpreter(module);
     provideLibrary(interpreter, module.layout());
@@ -182,6 +210,18 @@ int run(const lil::Module& module)
         return static_cast<int>(code.toUnsigned().value_or(0));
     }
     return 0;
+}
+
+int runInMemory(const lil::Module& module)
+{
+    Diagnostics diagnostics;
+    Jit jit;
+    if (!jit.add(module, diagnostics))
+    {
+        return fail(diagnostics.take().at(0).message);
+    }
+    auto* const start = jit.function<int()>("main");
+    return start != nullptr ? start() : fail("the file needs a function `main` that is exported");
 }
 
 int build(const std::string& path, std::span<char* const> words)
@@ -215,7 +255,7 @@ int build(const std::string& path, std::span<char* const> words)
             return showUsage();
         }
     }
-    const std::unique_ptr<lil::Module> module = load(path);
+    const std::unique_ptr<lil::Module> module = load(path).lil;
     if (module == nullptr)
     {
         return 1;
@@ -271,24 +311,49 @@ int build(const std::string& path, std::span<char* const> words)
 int start(std::span<char* const> arguments)
 {
     const std::string_view command = arguments.size() > 1 ? arguments[1] : "";
+    if (command == "hformat")
+    {
+        std::ifstream stream(arguments[2], std::ios::binary);
+        SourceManager sources;
+        const SourceFile file =
+            sources.addFile(arguments[2], std::string(std::istreambuf_iterator<char>(stream),
+                                                      std::istreambuf_iterator<char>()));
+        Diagnostics diagnostics;
+        const auto module = hil::parse(sources, file, Target::host(), diagnostics);
+        for (const Diagnostic& diagnostic : diagnostics.take())
+        {
+            write(stderr, formatDiagnostic(diagnostic, sources));
+        }
+        if (module == nullptr)
+        {
+            return 1;
+        }
+        write(stdout, hil::print(*module));
+        return 0;
+    }
     if (command == "build" && arguments.size() > 2)
     {
         return build(arguments[2], arguments.subspan(3));
     }
-    if (arguments.size() != 3 || (command != "check" && command != "format" && command != "run"))
+    constexpr std::string_view commands[] = {"check", "format", "lower", "run", "jit"};
+    if (arguments.size() != 3 || std::ranges::find(commands, command) == std::end(commands))
     {
         return showUsage();
     }
-    const std::unique_ptr<lil::Module> module = load(arguments[2]);
-    if (module == nullptr)
+    const Program program = load(arguments[2]);
+    if (program.lil == nullptr)
     {
         return 1;
     }
-    if (command == "format")
+    if (command == "format" && program.hil != nullptr)
     {
-        write(stdout, lil::print(*module));
+        write(stdout, hil::print(*program.hil));
     }
-    return command == "run" ? run(*module) : 0;
+    else if (command == "format" || command == "lower")
+    {
+        write(stdout, lil::print(*program.lil));
+    }
+    return command == "run" ? run(*program.lil) : command == "jit" ? runInMemory(*program.lil) : 0;
 }
 
 } // namespace

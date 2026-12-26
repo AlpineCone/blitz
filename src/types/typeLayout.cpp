@@ -181,7 +181,7 @@ Result<TypeLayouts::Entry> TypeLayouts::compute(Type type)
             return std::unexpected(value.error());
         }
         const Part code{.layout = data.integer(ErrorCodeBits), .bits = ErrorCodeBits};
-        return place(type, std::array{code, *value}, {.order = FieldOrder::Smallest});
+        return place(type, std::array{code, *value}, {});
     }
     case TypeKind::Struct:
     case TypeKind::Union:
@@ -252,7 +252,7 @@ Result<TypeLayouts::Entry> TypeLayouts::computeVariant(Type type)
     payload.bits = payload.layout.size * 8;
     const std::uint32_t tagBits = variantTagBits(type);
     const Part tag{.layout = data.integer(tagBits), .bits = tagBits};
-    return place(type, std::array{tag, payload}, {.order = FieldOrder::Smallest});
+    return place(type, std::array{tag, payload}, {});
 }
 
 Result<TypeLayouts::Entry> TypeLayouts::place(Type type, std::span<const Part> parts,

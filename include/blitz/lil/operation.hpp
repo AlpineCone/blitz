@@ -184,7 +184,8 @@ enum class Flag : std::uint32_t
     Contract = 1U << 13,
     Reassociate = 1U << 14,
     Reciprocal = 1U << 15,
-    Approximate = 1U << 16
+    Approximate = 1U << 16,
+    Frozen = 1U << 17
 };
 
 // A set of flags.

@@ -1,0 +1,40 @@
+// Not compiled yet: wide integers, unusual floats and vectors only run in the interpreter.
+
+@noinline u128 id(u128 x) { return x; }
+
+// => i32 1
+export i32 wideIntegers() {
+    u128 big = id(1 << 100) + 5;
+    i256 huge = -(big as i256) * 3;
+    u128 rest = big % 1_000_007;
+    return big >> 98 == 4 && huge / 3 == -(big as i256) && rest < 1_000_007 && @popCount(big) == 3 ? 1 : 0;
+}
+
+// => i32 1
+export i32 unusualFloats() {
+    f128 x = 0.1;
+    f16 y = 1.5;
+    bf16 z = y as f32 as bf16;
+    f80 w = x as f80;
+    return x != 0.1 as f64 as f128 && y * 2 == 3 && z == 1.5 && w > 0.09 && w < 0.11 ? 1 : 0;
+}
+
+// => i32 1
+export i32 vectors() {
+    <4>f32 a = {1, 2, 3, 4};
+    <4>f32 b = a * a + a;
+    b[1] = 0;
+    <4>bool less = a < b;
+    <4>i32 c = {1, 2, 3, 4};
+    c = c << <4>i32{1, 1, 1, 33};
+    i32 lane = 3;
+    return b[0] == 2 && b[1] == 0 && b[lane] == 20 && less[0] && !less[1] && c[3] == 8 &&
+            @sizeOf(<4>f32) == 16 ? 1 : 0;
+}
+
+// => trap bounds
+export f32 laneOutside() {
+    <2>f32 a = {1, 2};
+    i32 lane = 2;
+    return a[lane];
+}

@@ -1,0 +1,120 @@
+// Structs that travel between HIL and C++. See interfaceTests.cpp.
+
+struct Pair { i32 a; i32 b; }
+struct Bytes { [3]u8 items; }
+struct Floats { f32 x; f32 y; f32 z; }
+struct Doubles { f64 x; f64 y; }
+struct Mixed { f64 number; i32 count; }
+struct Late { i32 a; f32 b; f64 c; }
+struct Padded { u8 kind; i16 value; i64 last; }
+struct Pointers { *const u8 text; ?*Pair pair; }
+struct Large { i64 a; i64 b; u8 c; }
+struct Nested { Pair pair; Floats floats; }
+struct Flags { bool first; bool second; i8 number; }
+union Either { f32 number; i64 bits; }
+packed struct Tight { u8 kind; i32 value; }
+struct Single { f64 value; }
+
+extern "C" i64 cppPair(Pair v, i64 n);
+extern "C" Pair cppMakePair(i64 n);
+extern "C" i64 cppBytes(i64 n, Bytes v);
+extern "C" Bytes cppMakeBytes(i64 n);
+extern "C" i64 cppFloats(Floats v, f32 n, Floats w);
+extern "C" Floats cppMakeFloats(i64 n);
+extern "C" i64 cppDoubles(Doubles v, Doubles w);
+extern "C" Doubles cppMakeDoubles(i64 n);
+extern "C" i64 cppMixed(Mixed v);
+extern "C" Mixed cppMakeMixed(i64 n);
+extern "C" i64 cppLate(Late v);
+extern "C" Late cppMakeLate(i64 n);
+extern "C" i64 cppPadded(Padded v);
+extern "C" Padded cppMakePadded(i64 n);
+extern "C" i64 cppPointers(Pointers v);
+extern "C" i64 cppLarge(i32 a, Large v, i32 b);
+extern "C" Large cppMakeLarge(i64 n);
+extern "C" i64 cppNested(Nested v);
+extern "C" Nested cppMakeNested(i64 n);
+extern "C" i64 cppFlags(Flags v);
+extern "C" Flags cppMakeFlags(i64 n);
+extern "C" i64 cppEither(Either v);
+extern "C" Either cppMakeEither(i64 n);
+extern "C" i64 cppTight(Tight v);
+extern "C" Tight cppMakeTight(i64 n);
+extern "C" i64 cppSingle(Single v);
+extern "C" Single cppMakeSingle(i64 n);
+// The second struct does not fit into the registers that are left, but the last number does.
+extern "C" i64 cppCrowded(i64 a, Padded b, i64 c, Doubles d, i64 e, Padded f, i64 g, Mixed h);
+extern "C" i32 snprintf(*u8 to, usize size, *const u8 format, ...);
+
+export i64 hilPair(Pair v, i64 n) { return (v.a as i64) * 1000 + v.b as i64 + n; }
+export Pair hilMakePair(i64 n) { return {n as i32, -(n as i32)}; }
+export i64 hilBytes(i64 n, Bytes v) {
+    return n + (v.items[0] as i64) * 10000 + (v.items[1] as i64) * 100 + v.items[2] as i64;
+}
+export Bytes hilMakeBytes(i64 n) { return {{n as u8, n as u8 + 1, n as u8 + 2}}; }
+export i64 hilFloats(Floats v, f32 n, Floats w) {
+    return (v.x + v.y * 2 + v.z * 4 + n * 8 + w.x * 16 + w.y * 32 + w.z * 64) as i64;
+}
+export Floats hilMakeFloats(i64 n) { return {n as f32, n as f32 + 0.5, n as f32 * 2}; }
+export i64 hilDoubles(Doubles v, Doubles w) { return (v.x + v.y * 10 + w.x * 100 + w.y * 1000) as i64; }
+export Doubles hilMakeDoubles(i64 n) { return {n as f64, n as f64 + 0.5}; }
+export i64 hilMixed(Mixed v) { return (v.number * 4) as i64 + v.count as i64; }
+export Mixed hilMakeMixed(i64 n) { return {n as f64 + 0.25, n as i32}; }
+export i64 hilLate(Late v) { return v.a as i64 + (v.b * 2) as i64 * 100 + (v.c * 4) as i64 * 10000; }
+export Late hilMakeLate(i64 n) { return {n as i32, n as f32 + 0.5, n as f64 + 0.25}; }
+export i64 hilPadded(Padded v) { return v.kind as i64 + v.value as i64 * 10 + v.last * 100; }
+export Padded hilMakePadded(i64 n) { return {n as u8, -(n as i16), n * 3}; }
+export i64 hilPointers(Pointers v) {
+    return v.text[0] as i64 + (v.pair is *Pair pair ? pair.b as i64 : 0);
+}
+export i64 hilLarge(i32 a, Large v, i32 b) {
+    i64 result = v.a + v.b * 10 + v.c as i64 * 100 + (a - b) as i64;
+    v.a = 0;
+    return result;
+}
+export Large hilMakeLarge(i64 n) { return {n, n + 1, n as u8 + 2}; }
+export i64 hilNested(Nested v) { return hilPair(v.pair, 0) + hilFloats(v.floats, 0, v.floats); }
+export Nested hilMakeNested(i64 n) { return {hilMakePair(n), hilMakeFloats(n)}; }
+export i64 hilFlags(Flags v) {
+    return (v.first ? 100 : 0) + (v.second ? 1000 : 0) + v.number as i64;
+}
+export Flags hilMakeFlags(i64 n) { return {n % 2 == 1, n % 2 == 0, -(n as i8)}; }
+export i64 hilEither(Either v) { return v.bits; }
+export Either hilMakeEither(i64 n) { return {.bits = n * 5}; }
+export i64 hilTight(Tight v) { return v.kind as i64 * 1000 + v.value as i64; }
+export Tight hilMakeTight(i64 n) { return {n as u8, -(n as i32)}; }
+export i64 hilSingle(Single v) { return (v.value * 2) as i64; }
+export Single hilMakeSingle(i64 n) { return {n as f64 + 0.5}; }
+export i64 hilCrowded(i64 a, Padded b, i64 c, Doubles d, i64 e, Padded f, i64 g, Mixed h) {
+    return a + hilPadded(b) * 2 + c * 3 + hilDoubles(d, d) * 4 + e * 5 + hilPadded(f) * 6 + g * 7 +
+            hilMixed(h) * 8;
+}
+
+// Each result is the number of the first call that went wrong, or zero.
+export i32 hilCallsCpp(i64 n) {
+    if (cppPair(cppMakePair(n), 5) != hilPair(hilMakePair(n), 5)) { return 1; }
+    if (cppBytes(7, cppMakeBytes(n)) != hilBytes(7, hilMakeBytes(n))) { return 2; }
+    Floats floats = cppMakeFloats(n);
+    if (cppFloats(floats, 3, floats) != hilFloats(hilMakeFloats(n), 3, floats)) { return 3; }
+    Doubles doubles = cppMakeDoubles(n);
+    if (cppDoubles(doubles, doubles) != hilDoubles(hilMakeDoubles(n), doubles)) { return 4; }
+    if (cppMixed(cppMakeMixed(n)) != hilMixed(hilMakeMixed(n))) { return 5; }
+    if (cppLate(cppMakeLate(n)) != hilLate(hilMakeLate(n))) { return 6; }
+    if (cppPadded(cppMakePadded(n)) != hilPadded(hilMakePadded(n))) { return 7; }
+    Pair pair = {3, 4};
+    if (cppPointers({"A", &pair}) != 69 || cppPointers({"A", null}) != 65) { return 8; }
+    Large large = cppMakeLarge(n);
+    if (cppLarge(9, large, 4) != hilLarge(9, hilMakeLarge(n), 4) || large.a != n) { return 9; }
+    if (cppNested(cppMakeNested(n)) != hilNested(hilMakeNested(n))) { return 10; }
+    if (cppFlags(cppMakeFlags(n)) != hilFlags(hilMakeFlags(n))) { return 11; }
+    if (cppEither(cppMakeEither(n)) != hilEither(hilMakeEither(n))) { return 12; }
+    if (cppTight(cppMakeTight(n)) != hilTight(hilMakeTight(n))) { return 13; }
+    if (cppSingle(cppMakeSingle(n)) != hilSingle(hilMakeSingle(n))) { return 14; }
+    Padded padded = hilMakePadded(n);
+    Mixed mixed = hilMakeMixed(n);
+    if (cppCrowded(1, padded, 2, doubles, 3, padded, 4, mixed) !=
+            hilCrowded(1, padded, 2, doubles, 3, padded, 4, mixed)) { return 15; }
+    [32]u8 text = {};
+    i32 length = snprintf(&text, 32, "%d %.2f %s %c", n as i32, 1.5 as f64, "end", 'x' as u8);
+    return length == 12 && text[0] == '7' && text[2] == '1' && text[7] == 'e' && text[11] == 'x' ? 0 : 16;
+}

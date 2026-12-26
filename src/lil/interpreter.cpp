@@ -437,7 +437,8 @@ Interpreter::Progress Interpreter::executeMemory(Instruction instruction)
     if (info.opcode == Opcode::Load)
     {
         return setResult(instruction,
-                         ownMemory.load(info.type, first, alignment, options.vectorScale));
+                         ownMemory.load(info.type, first, alignment, options.vectorScale,
+                                        info.flags.has(Flag::Frozen)));
     }
     const Scalar& second = operand(instruction, 1).scalar();
     if (info.opcode == Opcode::Store)

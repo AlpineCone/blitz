@@ -1,5 +1,6 @@
 #include "blitz/link/linkExecutable.hpp"
 
+#include "link/relocation.hpp"
 #include "object/elf.hpp"
 
 #include <algorithm>
@@ -380,57 +381,27 @@ private:
             {
                 const SectionData& section = objects[input.object].sections[input.section];
                 const std::uint64_t start = output.fileOffset + input.offset;
-                std::ranges::copy(section.bytes,
-                                  file.bytes.begin() + static_cast<std::ptrdiff_t>(start));
+                const std::span<std::uint8_t> bytes =
+                    std::span(file.bytes).subspan(start, section.bytes.size());
+                std::ranges::copy(section.bytes, bytes.begin());
                 for (const Relocation& relocation : section.relocations)
                 {
-                    relocate(input, relocation, start + relocation.offset,
-                             output.address + input.offset + relocation.offset);
+                    const RelocationAddresses known = {
+                        .symbol = symbolAddress(input.object, relocation.symbol),
+                        .place = output.address + input.offset + relocation.offset,
+                        // The variables of a thread end where its thread pointer points.
+                        .threadPointer = threadSegment.address + alignTo(threadSegment.memorySize,
+                                                                         threadSegment.alignment)};
+                    if (!isInReach(relocation, known))
+                    {
+                        error(std::format(
+                            "`{}` is too far away from where it is used",
+                            objects[input.object].symbols[relocation.symbol.index()].name));
+                    }
+                    relocate(bytes, relocation, known);
                 }
             }
         }
-    }
-
-    void writeNumber(std::uint64_t offset, std::uint64_t value, unsigned size)
-    {
-        for (unsigned index = 0; index < size; ++index)
-        {
-            file.bytes[offset + index] = static_cast<std::uint8_t>(value >> (8 * index));
-        }
-    }
-
-    void relocate(const InputPlace& input, const Relocation& relocation, std::uint64_t offset,
-                  std::uint64_t place)
-    {
-        const std::uint64_t target = symbolAddress(input.object, relocation.symbol) +
-                                     static_cast<std::uint64_t>(relocation.addend);
-        std::uint64_t value = target - place;
-        switch (relocation.kind)
-        {
-        case RelocationKind::Absolute64:
-            writeNumber(offset, target, 8);
-            return;
-        case RelocationKind::X86TableLoad32:
-            // The address is known, so the load from a table becomes a calculation: `mov`
-            // turns into `lea`.
-            file.bytes[offset - 2] = 0x8d;
-            break;
-        case RelocationKind::X86ThreadOffset32:
-            // The variables of a thread end where its thread pointer points.
-            value = target - threadSegment.address -
-                    alignTo(threadSegment.memorySize, threadSegment.alignment);
-            break;
-        case RelocationKind::Relative32:
-        case RelocationKind::X86Call32:
-            break;
-        }
-        const auto number = static_cast<std::int64_t>(value);
-        if (number != static_cast<std::int32_t>(number))
-        {
-            const std::string& name = objects[input.object].symbols[relocation.symbol.index()].name;
-            error(std::format("`{}` is too far away from where it is used", name));
-        }
-        writeNumber(offset, value, 4);
     }
 
     void writeHeaders(std::uint64_t entry)

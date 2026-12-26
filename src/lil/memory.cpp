@@ -134,14 +134,14 @@ Result<Memory::Range> Memory::find(const Scalar& pointer, std::uint64_t size,
 // Copies the bits of one value out of memory. `storageBits` counts the bits that belong to it,
 // including the unused high bits of a narrow integer.
 void Memory::loadScalar(Allocation& allocation, std::uint64_t bitOffset, std::uint32_t storageBits,
-                        Scalar& target, bool isPointer)
+                        Scalar& target, bool isPointer, bool freezes)
 {
     const std::uint32_t width = target.bits.width();
     const std::uint64_t firstByte = bitOffset / 8;
     const std::uint64_t lastByte = (bitOffset + storageBits - 1) / 8;
     for (std::uint64_t byte = firstByte; byte <= lastByte; ++byte)
     {
-        target.isPoison |= allocation.poison[byte];
+        target.isPoison |= !freezes && allocation.poison[byte];
     }
     if (target.isPoison)
     {
@@ -153,7 +153,9 @@ void Memory::loadScalar(Allocation& allocation, std::uint64_t bitOffset, std::ui
         content.resize((width + words::WordBits - 1) / words::WordBits);
         for (std::uint64_t byte = 0; byte < (std::uint64_t{storageBits} + 7) / 8; ++byte)
         {
-            const std::uint8_t value = allocation.bytes[firstByte + byte];
+            const std::uint8_t value = allocation.poison[firstByte + byte]
+                                           ? std::uint8_t{0}
+                                           : allocation.bytes[firstByte + byte];
             if (byte * 8 < width)
             {
                 content[byte / 8] |= words::Word{value} << (byte % 8 * 8);
@@ -169,7 +171,8 @@ void Memory::loadScalar(Allocation& allocation, std::uint64_t bitOffset, std::ui
         for (std::uint32_t bit = 0; bit < width; ++bit)
         {
             const std::uint64_t position = bitOffset + bit;
-            if ((allocation.bytes[position / 8] >> (position % 8) & 1) != 0)
+            if (!allocation.poison[position / 8] &&
+                (allocation.bytes[position / 8] >> (position % 8) & 1) != 0)
             {
                 target.bits |= WideInt::one(width).shiftLeft(bit);
             }
@@ -248,7 +251,7 @@ void Memory::storeScalar(Allocation& allocation, std::uint64_t bitOffset, std::u
 }
 
 Result<RuntimeValue> Memory::load(Type type, const Scalar& pointer, std::uint64_t alignment,
-                                  std::uint32_t vectorScale)
+                                  std::uint32_t vectorScale, bool freezes)
 {
     const std::uint32_t width = type.elementBits(layout.pointerBits());
     const std::size_t lanes = std::size_t{type.laneCount()} * (type.isScalable() ? vectorScale : 1);
@@ -266,7 +269,7 @@ Result<RuntimeValue> Memory::load(Type type, const Scalar& pointer, std::uint64_
     {
         Scalar& target = value.lanes.emplace(WideInt::zero(width), NoOrigin, false);
         loadScalar(*range->allocation, range->offset * 8 + lane * std::uint64_t{width}, storageBits,
-                   target, type.holdsPointers());
+                   target, type.holdsPointers(), freezes);
     }
     return value;
 }
@@ -404,6 +407,44 @@ Result<void> Memory::writeBytes(const Scalar& pointer, std::span<const std::uint
         }
     }
     return {};
+}
+
+Memory::Snapshot Memory::snapshot(const Scalar& pointer) const
+{
+    Snapshot result;
+    const Allocation* allocation = owner(pointer);
+    if (allocation == nullptr)
+    {
+        return result;
+    }
+    result.bytes = allocation->bytes;
+    const std::size_t pointerSize = layout.pointerBits() / 8;
+    for (std::size_t offset = 0; offset < result.bytes.size(); ++offset)
+    {
+        if (allocation->poison[offset])
+        {
+            result.bytes[offset] = 0;
+        }
+    }
+    const auto& marks = allocation->pointers;
+    for (std::size_t offset = 0; offset + pointerSize <= marks.size(); ++offset)
+    {
+        bool isWhole = marks[offset].origin >= FirstAllocation;
+        std::uint64_t address = 0;
+        for (std::size_t index = 0; index < pointerSize && isWhole; ++index)
+        {
+            const PointerByte& mark = marks[offset + index];
+            isWhole = mark.origin == marks[offset].origin && mark.index == index;
+            address |= std::uint64_t{result.bytes[offset + index]} << (index * 8);
+        }
+        if (isWhole)
+        {
+            result.pointers.push_back(
+                {.offset = offset, .address = address, .origin = marks[offset].origin});
+            offset += pointerSize - 1;
+        }
+    }
+    return result;
 }
 
 void Memory::expose(const Scalar& pointer)
