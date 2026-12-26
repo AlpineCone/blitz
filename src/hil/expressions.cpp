@@ -216,7 +216,9 @@ Node NodeBuilder::unary(UnaryOperator operation, Node operand)
             return floating(literal.value.negated(),
                             literal.text.empty() ? std::string() : "-" + literal.text);
         }
-        return settle(operand);
+        return isOpenNumber(operand)
+                   ? add(NodeKind::Unary, {}, {operand}, 0, static_cast<std::uint8_t>(operation))
+                   : settle(operand);
     }
     const Type type = scalarOf(types, typeOf(operand));
     if (!types.isInteger(type) &&
@@ -269,6 +271,10 @@ Node NodeBuilder::binary(BinaryOperator operation, Node left, Node right)
     }
     if (isShift(operation))
     {
+        if (isUntyped(left) && isOpenNumber(left))
+        {
+            return add(NodeKind::Binary, {}, {left, right}, 0, detail);
+        }
         left = settle(left);
         if (isInvalid(left))
         {

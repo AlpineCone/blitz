@@ -186,6 +186,7 @@ private:
     // `never` if all of the statements end that way.
     [[nodiscard]] Type flowOf(std::span<const Node> alternatives) const;
     [[nodiscard]] std::uint64_t alignmentOf(Type pointer) const;
+    [[nodiscard]] bool isOpenNumber(Node node) const;
     // The type of a choice between values. It is invalid if something else has to tell the type.
     std::optional<Type> commonType(std::span<const Node> alternatives);
     [[nodiscard]] Type preferredType(std::span<const Node> alternatives) const;

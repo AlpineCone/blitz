@@ -104,7 +104,7 @@ private:
         case TypeKind::Union:
             if (types.recordOptions(type).order == FieldOrder::Packed)
             {
-                return visitBytes(type, offset);
+                return visitPacked(type, offset);
             }
             for (std::size_t index = 0; index < types.fields(type).size(); ++index)
             {
@@ -135,6 +135,24 @@ private:
         default:
             return visitBytes(type, offset);
         }
+    }
+
+    // C sees fields that do not fill whole bytes as bit-fields, and all others as normal fields
+    // that may not be aligned.
+    bool visitPacked(Type type, std::uint64_t offset)
+    {
+        const auto offsets = *module.typeLayouts.partOffsets(type);
+        for (std::size_t index = 0; index < offsets.size(); ++index)
+        {
+            const Type field = module.types.fields(type)[index].type;
+            const std::uint64_t bits = *module.typeLayouts.packedBits(field);
+            const bool isWhole = offsets[index] % 8 == 0 && bits == shapes.of(field).size * 8;
+            if (isWhole && !visit(field, offset + offsets[index] / 8))
+            {
+                return false;
+            }
+        }
+        return visitBytes(type, offset);
     }
 
     bool visitBytes(Type type, std::uint64_t offset)

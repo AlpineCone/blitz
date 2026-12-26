@@ -21,6 +21,23 @@ bool NodeBuilder::isUntyped(Node node) const
     return !typeOf(node).isValid() && !isInvalid(node);
 }
 
+// Whether the value without a type can become a number, such as `isLarge ? 100 : 1`.
+bool NodeBuilder::isOpenNumber(Node node) const
+{
+    switch (kindOf(node))
+    {
+    case NodeKind::Integer:
+    case NodeKind::Float:
+    case NodeKind::Select:
+    case NodeKind::Match:
+    case NodeKind::Unary:
+    case NodeKind::Binary:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool NodeBuilder::isNever(Node node) const
 {
     return typeOf(node).isValid() && typeKind(node) == TypeKind::Never;
@@ -439,6 +456,17 @@ Node NodeBuilder::coerceLiteral(Node node, Type type)
         location = outer;
         return result;
     }
+    if ((kind == NodeKind::Unary || kind == NodeKind::Binary) && wanted != TypeKind::ErrorResult)
+    {
+        const Node first = coerce(body.child(node, 0), type);
+        const SourceLocation outer = location;
+        location = item.location;
+        const Node result = kind == NodeKind::Unary ? unary(item.detailAs<UnaryOperator>(), first)
+                                                    : binary(item.detailAs<BinaryOperator>(), first,
+                                                             body.child(node, 1));
+        location = outer;
+        return result;
+    }
     if (wanted == TypeKind::ErrorResult)
     {
         if (kind == NodeKind::CaseName)
@@ -728,6 +756,9 @@ Node NodeBuilder::settle(Node node)
         }
         return coerceList(node, types.tuple(members));
     }
+    case NodeKind::Unary:
+    case NodeKind::Binary:
+        return settle(body.child(node, 0));
     case NodeKind::Select:
     case NodeKind::Match:
     {
@@ -756,6 +787,11 @@ Node NodeBuilder::foldLiterals(BinaryOperator operation, Node left, Node right)
     { return kindOf(node) == NodeKind::Integer || kindOf(node) == NodeKind::Float; };
     if (!isNumber(left) || !isNumber(right))
     {
+        if (isOpenNumber(left) && isOpenNumber(right))
+        {
+            return add(NodeKind::Binary, {}, {left, right}, 0,
+                       static_cast<std::uint8_t>(operation));
+        }
         const Node wrong = isNumber(left) ? right : left;
         return errorAt(wrong, "expected a number");
     }
