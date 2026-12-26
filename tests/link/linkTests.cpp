@@ -2,15 +2,19 @@
 
 #include "backend/x86/startup.hpp"
 #include "blitz/codegen/compile.hpp"
+#include "blitz/driver/build.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
-#include "blitz/link/linkExecutable.hpp"
+#include "blitz/link/link.hpp"
+#include "blitz/object/elf.hpp"
+#include "link/versionScript.hpp"
 #include "native/nativeProgram.hpp"
 #include "support/test.hpp"
 
 #include <algorithm>
 #include <initializer_list>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,14 +45,14 @@ Linked linkModules(std::initializer_list<std::string_view> texts,
         const std::unique_ptr<lil::Module> module = lil::parse(sources, file, diagnostics, target);
         if (module != nullptr && lil::verify(*module, diagnostics))
         {
-            if (auto object = codegen::compile(*module, diagnostics))
+            if (auto object = codegen::compile(*module, diagnostics, {.hasOwnSections = true}))
             {
                 objects.push_back(std::move(*object));
             }
         }
     }
     Linked result;
-    if (auto file = link::linkExecutable(objects, diagnostics, options))
+    if (auto file = link::link(objects, options, diagnostics))
     {
         result.file = std::move(*file);
     }
@@ -122,8 +126,8 @@ entry:
     // 12 + 12 + 40 + 100 + 0 + 1 + 0, in either order.
     expectExit(test, linkModules({program, library}), "exit 165");
     expectExit(test, linkModules({library, program}), "exit 165");
-    expectExit(test, linkModules({library, program}, {.strip = true}), "exit 165");
-    test.expect(linkModules({library, program}, {.strip = true}).file.size() + 200 <
+    expectExit(test, linkModules({library, program}, {.strip = link::StripKind::All}), "exit 165");
+    test.expect(linkModules({library, program}, {.strip = link::StripKind::All}).file.size() + 200 <
                 linkModules({library, program}).file.size());
 });
 
@@ -185,11 +189,219 @@ entry:
     expectExit(test, linkModules({program, weak, strong}), "exit 23");
     expectExit(test, linkModules({strong, weak, program}), "exit 23");
     test.expectEqual(linkModules({program, strong, strong}).errors,
-                     std::string("`value` is defined twice\n"));
-    test.expectEqual(linkModules({program}).errors, std::string("no object defines `value`\n"));
-    test.expectEqual(linkModules({strong}).errors, std::string("no object defines `main`\n"));
+                     std::string("`value` is defined twice, in object 3 and in object 4\n"));
+    test.expectEqual(linkModules({program}).errors,
+                     std::string("nothing defines `value`, which `main` in object 2 uses\n"));
+    test.expectEqual(linkModules({strong}).errors,
+                     std::string("nothing defines `main`, which `_start` in object 1 uses\n"));
     test.expectEqual(linkModules({program, strong}, {.entry = "begin"}).errors,
-                     std::string("no object defines `begin`, where the program starts\n"));
+                     std::string("nothing defines `begin`, where the program starts\n"));
+});
+
+// The object file of a module, as other tools would see it.
+std::vector<std::uint8_t> compileFile(Test& test, std::string_view text)
+{
+    SourceManager sources;
+    Diagnostics diagnostics;
+    const SourceFile file = sources.addFile("test.lil", std::string(text));
+    const std::unique_ptr<lil::Module> module =
+        lil::parse(sources, file, diagnostics, *Target::parse("x86_64-linux-gnu"));
+    auto object = buildObject(*module, diagnostics);
+    test.expect(object.has_value(), "the module compiles");
+    return object ? std::move(*object) : std::vector<std::uint8_t>();
+}
+
+struct ArchiveMember
+{
+    std::string_view name;
+    std::span<const std::uint8_t> content;
+};
+
+std::vector<std::uint8_t> makeArchive(std::initializer_list<ArchiveMember> members)
+{
+    std::string archive = "!<arch>\n";
+    // Names that are too long for the header have a table of their own.
+    std::string names;
+    for (const ArchiveMember& member : members)
+    {
+        names += std::format("{}/\n", member.name);
+    }
+    const auto add = [&](std::string_view name, std::string_view content)
+    {
+        archive +=
+            std::format("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", name, 0, 0, 0, 644, content.size());
+        archive += content;
+        archive += content.size() % 2 != 0 ? "\n" : "";
+    };
+    add("//", names);
+    std::size_t place = 0;
+    for (const ArchiveMember& member : members)
+    {
+        add(std::format("/{}", place),
+            {reinterpret_cast<const char*>(member.content.data()), member.content.size()});
+        place += member.name.size() + 2;
+    }
+    return {archive.begin(), archive.end()};
+}
+
+constexpr std::string_view UsesTwo = R"(
+extern fn @two() -> i32
+export fn @main() -> i32 {
+entry:
+    %a = call @two()
+    ret %a
+}
+)";
+constexpr std::string_view DefinesOne = R"(
+export fn @one() -> i32 {
+entry:
+    ret 1
+}
+)";
+constexpr std::string_view DefinesTwo = R"(
+extern fn @one() -> i32
+export fn @two() -> i32 {
+entry:
+    %a = call @one()
+    %b = add.i32 %a, 1
+    ret %b
+}
+)";
+constexpr std::string_view Broken = R"(
+extern fn @nowhere()
+export fn @three() {
+entry:
+    call @nowhere()
+    ret
+}
+)";
+
+const TestCase Archives("Link: programs take what they need from archives", [](Test& test)
+{
+    const std::vector<std::uint8_t> one = compileFile(test, DefinesOne);
+    const std::vector<std::uint8_t> two = compileFile(test, DefinesTwo);
+    const std::vector<std::uint8_t> broken = compileFile(test, Broken);
+    const std::vector<std::uint8_t> archive = makeArchive(
+        {{"one.o", one}, {"aVeryLongNameForAnObjectFile.o", two}, {"broken.o", broken}});
+    const std::vector<std::uint8_t> program = compileFile(test, UsesTwo);
+    const std::vector<std::uint8_t> start =
+        *object::writeElf(x86::makeLinuxStartup(*Target::parse("x86_64-linux-gnu"), false));
+    const auto link = [&](std::initializer_list<link::LinkInput> inputs)
+    {
+        Diagnostics diagnostics;
+        Linked result;
+        if (auto file = link::link(inputs, {}, diagnostics))
+        {
+            result.file = std::move(*file);
+        }
+        for (const Diagnostic& diagnostic : diagnostics.take())
+        {
+            result.errors += diagnostic.message + "\n";
+        }
+        return result;
+    };
+    const link::LinkInput first{.name = "start.o", .content = start};
+    const link::LinkInput main{.name = "main.o", .content = program};
+    // The order does not matter.
+    expectExit(test, link({first, main, {.name = "all.a", .content = archive}}), "exit 2");
+    expectExit(test, link({{.name = "all.a", .content = archive}, first, main}), "exit 2");
+    test.expectEqual(
+        link({first, main, {.name = "all.a", .content = archive, .isWhole = true}}).errors,
+        std::string("nothing defines `nowhere`, which `three` in all.a(broken.o) uses\n"));
+    expectExit(test,
+               link({first,
+                     main,
+                     {.name = "one.o", .content = one},
+                     {.name = "two.o", .content = two},
+                     {.name = "broken.o", .content = broken, .isOptional = true}}),
+               "exit 2");
+    const std::string_view text = "This is no object file.";
+    test.expect(
+        link({{.name = "text",
+               .content = {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}}})
+            .errors.starts_with("text is not an object file, archive, library or simple "
+                                "linker script (at `This`)"));
+    test.expectEqual(link({{.name = "nowhere/missing.o"}}).errors,
+                     std::string("cannot read nowhere/missing.o\n"));
+    test.expectEqual(link({{.name = "missing", .isLibrary = true}}).errors,
+                     std::string("cannot find the library `missing`\n"));
+});
+
+const TestCase Inputs("Link: programs use object files of other tools", [](Test& test)
+{
+    const std::vector<std::uint8_t> one = compileFile(test, DefinesOne);
+    const std::vector<std::uint8_t> two = compileFile(test, DefinesTwo);
+    const std::vector<std::uint8_t> archive = makeArchive({{"one.o", one}});
+    SourceManager sources;
+    Diagnostics diagnostics;
+    const std::unique_ptr<lil::Module> module =
+        lil::parse(sources, sources.addFile("test.lil", std::string(UsesTwo)), diagnostics,
+                   *Target::parse("x86_64-linux-gnu"));
+    const std::vector<link::LinkInput> inputs = {{.name = "two.o", .content = two},
+                                                 {.name = "one.a", .content = archive}};
+    const auto file = buildExecutable(*module, diagnostics, {.inputs = inputs});
+    test.expect(file.has_value(), "the program links");
+    if (file && CanRunNative)
+    {
+        test.expectEqual(runNative(*file).end, std::string("exit 2"));
+    }
+});
+
+const TestCase Unused("Link: unused functions can be left out", [](Test& test)
+{
+    const std::string_view program = R"(
+const @text { bytes "used" }
+const @unusedText { zero 5000 }
+fn @unused() -> ptr {
+entry:
+    ret @unusedText
+}
+fn @used() -> i32 {
+entry:
+    %a = load.i8 @text
+    %b = zext.i32 %a
+    ret %b
+}
+export fn @main() -> i32 {
+entry:
+    %a = call @used()
+    ret %a
+}
+)";
+    const Linked whole = linkModules({program});
+    const Linked small = linkModules({program}, {.dropsUnused = true});
+    expectExit(test, whole, "exit 117");
+    expectExit(test, small, "exit 117");
+    test.expect(small.file.size() + 5000 < whole.file.size());
+});
+
+const TestCase VersionScripts("Link: version scripts", [](Test& test)
+{
+    const auto script = link::parseVersionScript(R"(
+# The first version.
+ONE { global: start*; exact; "quoted*"; local: *; };
+TWO { newer; /* and nothing else */ } ONE;
+)");
+    test.expect(script.has_value(), "the script is valid");
+    if (script)
+    {
+        test.expectEqual(script->names, std::vector<std::string>{"ONE", "TWO"});
+        test.expectEqual(script->parents, std::vector<std::uint16_t>{0, 2});
+        test.expectEqual(script->versionOf("started"), std::uint16_t{2});
+        test.expectEqual(script->versionOf("exact"), std::uint16_t{2});
+        test.expectEqual(script->versionOf("quoted*"), std::uint16_t{2});
+        test.expectEqual(script->versionOf("quoted1"), std::uint16_t{0});
+        test.expectEqual(script->versionOf("newer"), std::uint16_t{3});
+        test.expectEqual(script->versionOf("other"), std::uint16_t{0});
+    }
+    for (const std::string_view wrong :
+         {"ONE", "ONE {", "ONE { a b; };", "ONE { a; }", "ONE { a; } TWO;", "{ other: a; };", "}"})
+    {
+        test.expect(!link::parseVersionScript(wrong), wrong);
+    }
+    test.expect(link::matches("a*c?", "abbcd") && link::matches("*", "") &&
+                link::matches("*a*b", "aabab") && !link::matches("a*c", "abcd") &&
+                !link::matches("a?", "a") && link::matches("exact", "exact"));
 });
 
 const TestCase Library("Link: programs get the library functions that they use", [](Test& test)

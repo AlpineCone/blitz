@@ -8,6 +8,8 @@
 #include "blitz/lil/interpreter.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
+#include "console.hpp"
+#include "linkCommand.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -28,11 +30,6 @@ namespace blitz
 namespace
 {
 
-void write(std::FILE* stream, std::string_view text)
-{
-    std::fwrite(text.data(), 1, text.size(), stream);
-}
-
 constexpr std::string_view Usage =
     "Usage:\n"
     "  blitz check <file>              Report every error in the file\n"
@@ -41,12 +38,14 @@ constexpr std::string_view Usage =
     "  blitz run <file>                Run `main` in the interpreter\n"
     "  blitz jit <file>                Run `main` as machine code, without making a file\n"
     "  blitz build <file> [options]    Make a static executable that starts with `main`\n"
+    "  blitz link <options>            Link like the program `ld`, with the same options\n"
     "\n"
     "Files that end with `.hil` hold HIL, and all others hold LIL.\n"
     "\n"
     "Options of `build`:\n"
     "  -o <file>       Where to write the result\n"
     "  -c              Make an object file for another linker\n"
+    "  <file>          Also use the functions of an object file or archive\n"
     "  --strip         Leave out the names of functions and variables\n"
     "  --cpu <name>    Use newer processor features, such as `x86-64-v3` or `native`\n";
 
@@ -54,12 +53,6 @@ int showUsage()
 {
     write(stderr, Usage);
     return 2;
-}
-
-int fail(std::string_view message)
-{
-    write(stderr, std::format("error: {}\n", message));
-    return 1;
 }
 
 // A program in one of the two languages.
@@ -227,6 +220,7 @@ int runInMemory(const lil::Module& module)
 int build(const std::string& path, std::span<char* const> words)
 {
     BuildOptions options;
+    std::vector<link::LinkInput> inputs;
     bool makesObject = false;
     std::string output;
     std::string_view cpu;
@@ -250,11 +244,16 @@ int build(const std::string& path, std::span<char* const> words)
         {
             cpu = words[++index];
         }
+        else if (!word.starts_with('-'))
+        {
+            inputs.push_back({.name = std::string(word)});
+        }
         else
         {
             return showUsage();
         }
     }
+    options.inputs = inputs;
     const std::unique_ptr<lil::Module> module = load(path).lil;
     if (module == nullptr)
     {
@@ -286,50 +285,19 @@ int build(const std::string& path, std::span<char* const> words)
     {
         return 1;
     }
-    std::ofstream stream(output, std::ios::binary);
-    std::ranges::copy(*content, std::ostreambuf_iterator<char>(stream));
-    stream.close();
-    if (!stream)
-    {
-        return fail(std::format("cannot write {}", output));
-    }
-    if (!makesObject)
-    {
-        using std::filesystem::perms;
-        std::error_code error;
-        std::filesystem::permissions(output,
-                                     perms::owner_exec | perms::group_exec | perms::others_exec,
-                                     std::filesystem::perm_options::add, error);
-        if (error)
-        {
-            return fail(std::format("cannot make {} executable", output));
-        }
-    }
-    return 0;
+    return writeFile(output, *content, !makesObject) ? 0 : 1;
 }
 
 int start(std::span<char* const> arguments)
 {
     const std::string_view command = arguments.size() > 1 ? arguments[1] : "";
-    if (command == "hformat")
+    if (isLinkerName(arguments.empty() ? "" : arguments[0]))
     {
-        std::ifstream stream(arguments[2], std::ios::binary);
-        SourceManager sources;
-        const SourceFile file =
-            sources.addFile(arguments[2], std::string(std::istreambuf_iterator<char>(stream),
-                                                      std::istreambuf_iterator<char>()));
-        Diagnostics diagnostics;
-        const auto module = hil::parse(sources, file, Target::host(), diagnostics);
-        for (const Diagnostic& diagnostic : diagnostics.take())
-        {
-            write(stderr, formatDiagnostic(diagnostic, sources));
-        }
-        if (module == nullptr)
-        {
-            return 1;
-        }
-        write(stdout, hil::print(*module));
-        return 0;
+        return runLinker(arguments.subspan(1));
+    }
+    if (command == "link")
+    {
+        return runLinker(arguments.subspan(2));
     }
     if (command == "build" && arguments.size() > 2)
     {

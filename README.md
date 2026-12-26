@@ -11,7 +11,7 @@ It is at an early stage. It compiles HIL, its C-like language for frontends, to 
 - `lil`: the language that the optimizer works on, with a builder, a text form, a verifier and an interpreter. [docs/lil.md](docs/lil.md) defines it
 - `codegen` and `backend/x86`: a one-pass code generator for fast compilation. It first splits vectors, wide integers and the less common floats into parts that every processor has. Unwinding is missing so far
 - `runtime`: helper functions for wide division and software floats, written in HIL. Programs only get the ones that they use
-- `object` and `link`: ELF object files, and a linker for static executables
+- `object` and `link`: ELF object files, and a linker for programs and shared libraries that also takes C and C++ code. [docs/linker.md](docs/linker.md) describes it
 - `driver`: all of it together, from a module to a file or to code in memory
 
 ## Build
@@ -37,6 +37,7 @@ blitz lower program.hil   # print the file as LIL
 blitz run program.hil     # run main in the interpreter
 blitz jit program.hil     # run main as machine code, without making a file
 blitz build program.hil   # make a static Linux executable that starts with main
+blitz link main.o -o main # link object files, with the options of ld
 ```
 
 `blitz build` needs no other tools and no C library. For example, this is `hello.hil`:
@@ -56,7 +57,7 @@ export i32 main() {
 }
 ```
 
-With `-c` it makes an object file, which links with C and C++ code. `--strip` leaves out symbol names, and `--cpu` allows newer processor features. Programs without a C library get small versions of `puts`, `putchar`, `strlen`, `memcpy`, `memmove`, `memset`, `malloc`, `free`, `exit` and `abort` if they use them.
+With `-c` it makes an object file, which links with C and C++ code. Object files and archives after the name of the program become part of it. `--strip` leaves out symbol names, and `--cpu` allows newer processor features. Programs without a C library get small versions of `puts`, `putchar`, `strlen`, `memcpy`, `memmove`, `memset`, `malloc`, `free`, `exit` and `abort` if they use them.
 
 ## Use it from C++
 

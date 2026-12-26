@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <bit>
 #include <format>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -29,8 +30,10 @@ class ObjectBuilder
 public:
     // `declarations` also has the runtime functions behind the symbols of the module, if there
     // are any.
-    ObjectBuilder(const lil::Module& source, const lil::Module* declarations)
-        : module(source), extended(declarations), result{.target = source.target()}
+    ObjectBuilder(const lil::Module& source, const lil::Module* declarations,
+                  bool separatesSections)
+        : module(source), extended(declarations), hasOwnSections(separatesSections),
+          result{.target = source.target()}
     {
         // The symbols keep their numbers.
         for (std::size_t index = 0; index < module.symbolCount(); ++index)
@@ -168,25 +171,25 @@ private:
         const lil::SymbolInfo& info = module.info(symbol);
         const std::string_view name =
             info.section.isValid() ? module.text(info.section) : usualName;
-        if (info.linkage != lil::Linkage::Once)
+        const bool isOnce = info.linkage == lil::Linkage::Once;
+        const bool isOwn = isOnce || (hasOwnSections && !info.section.isValid());
+        if (!isOwn)
         {
-            for (std::size_t index = 0; index < result.sections.size(); ++index)
+            const auto [known, isNew] = sharedSections.try_emplace(
+                {kind, std::string(name)}, object::Section(result.sections.size()));
+            if (!isNew)
             {
-                object::SectionData& section = result.sections[index];
-                if (!section.group.isValid() && section.kind == kind && section.name == name)
-                {
-                    section.alignment = std::max(section.alignment, alignment);
-                    return object::Section(index);
-                }
+                object::SectionData& section = result.sections[known->second.index()];
+                section.alignment = std::max(section.alignment, alignment);
+                return known->second;
             }
         }
         object::SectionData& section = result.sections.emplace_back();
-        section.name = name;
+        section.name = isOwn ? std::format("{}.{}", name, module.name(symbol)) : std::string(name);
         section.kind = kind;
         section.alignment = alignment;
-        if (info.linkage == lil::Linkage::Once)
+        if (isOnce)
         {
-            section.name = std::format("{}.{}", name, module.name(symbol));
             section.group = object::Symbol(symbol.index());
         }
         return object::Section(result.sections.size() - 1);
@@ -194,8 +197,10 @@ private:
 
     const lil::Module& module;
     const lil::Module* extended;
+    bool hasOwnSections;
     object::Object result;
     std::vector<object::Symbol> runtimeSymbols;
+    std::map<std::pair<SectionKind, std::string>, object::Section> sharedSections;
 };
 
 // Generates code for one function after the other. Prepares the module for functions that have
@@ -314,7 +319,7 @@ std::optional<object::Object> compile(const lil::Module& module, Diagnostics& di
     {
         return std::nullopt;
     }
-    ObjectBuilder builder(module, work.declarations());
+    ObjectBuilder builder(module, work.declarations(), options.hasOwnSections);
     for (std::size_t index = 0; index < functions.size(); ++index)
     {
         builder.addFunction(functions[index], std::move(codes[index]));

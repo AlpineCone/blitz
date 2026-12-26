@@ -3,10 +3,12 @@
 #include "blitz/base/diagnostics.hpp"
 #include "blitz/base/threadPool.hpp"
 #include "blitz/lil/module.hpp"
+#include "blitz/link/link.hpp"
 #include "blitz/target/cpuFeatures.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace blitz::hil
@@ -23,6 +25,8 @@ struct BuildOptions
     // processor of the architecture.
     std::optional<CpuFeatures> features = {};
     bool strip = false; // Leaves symbol names out of an executable.
+    // Objects and archives with functions that an executable uses.
+    std::span<const link::LinkInput> inputs = {};
     // Runs the work on several threads. The result does not depend on it.
     Executor* executor = nullptr;
 };

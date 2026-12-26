@@ -16,6 +16,9 @@ struct CompileOptions
     // The processor features that the program may use. Without them, it runs on every
     // processor of the architecture.
     std::optional<CpuFeatures> features = {};
+    // Gives every function and variable its own section, so that the linker can leave out
+    // those that nothing uses.
+    bool hasOwnSections = false;
     // Runs the work on several threads. The result does not depend on it.
     Executor* executor = nullptr;
 };

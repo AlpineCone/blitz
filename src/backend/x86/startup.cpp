@@ -1,7 +1,7 @@
 #include "backend/x86/startup.hpp"
 
 #include "backend/x86/encoder.hpp"
-#include "blitz/link/linkExecutable.hpp"
+#include "blitz/link/link.hpp"
 
 #include <string>
 #include <string_view>

@@ -5,11 +5,13 @@
 #include "blitz/hil/lower.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
-#include "blitz/link/linkExecutable.hpp"
+#include "blitz/link/link.hpp"
 #include "blitz/object/elf.hpp"
 #include "driver/runtimeLibrary.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <set>
@@ -95,8 +97,8 @@ buildExecutable(const lil::Module& module, Diagnostics& diagnostics, const Build
             {}, std::format("executables for {} are not supported yet", target.toString()));
         return std::nullopt;
     }
-    const codegen::CompileOptions compileOptions{.features = options.features,
-                                                 .executor = options.executor};
+    const codegen::CompileOptions compileOptions{
+        .features = options.features, .hasOwnSections = true, .executor = options.executor};
     std::optional<Object> program = compileComplete(module, diagnostics, compileOptions);
     if (!program)
     {
@@ -107,19 +109,43 @@ buildExecutable(const lil::Module& module, Diagnostics& diagnostics, const Build
         std::ranges::any_of(program->symbols, [](const object::SymbolData& symbol)
     { return symbol.kind == object::SymbolKind::ThreadLocal; });
     std::vector<Object> objects;
-    objects.push_back(x86::makeLinuxStartup(target, hasThreadLocals));
-    if (!missing.empty())
+    objects.push_back(std::move(*program));
+    objects.push_back(x86::makeLinuxStartup(target, hasThreadLocals || !options.inputs.empty()));
+    const std::size_t required = objects.size();
+    if (!missing.empty() || !options.inputs.empty())
     {
         objects.push_back(x86::makeLinuxSystemCall(target));
-        Object library = compileLibrary(target, compileOptions);
-        if (std::ranges::any_of(library.symbols, [&](const object::SymbolData& symbol)
-        { return symbol.isDefined() && missing.contains(symbol.name); }))
-        {
-            objects.push_back(std::move(library));
-        }
+        objects.push_back(compileLibrary(target, compileOptions));
     }
-    objects.push_back(std::move(*program));
-    return link::linkExecutable(objects, diagnostics, {.strip = options.strip});
+    std::vector<std::vector<std::uint8_t>> files;
+    for (const Object& object : objects)
+    {
+        Result<std::vector<std::uint8_t>> file = object::writeElf(object);
+        if (!file)
+        {
+            diagnostics.error({}, file.error().message);
+            return std::nullopt;
+        }
+        files.push_back(std::move(*file));
+    }
+    constexpr std::array<std::string_view, 4> names = {"the program", "the startup code",
+                                                       "the system calls", "the library of Blitz"};
+    std::vector<link::LinkInput> inputs(options.inputs.begin(), options.inputs.end());
+    for (std::size_t index = 0; index < files.size(); ++index)
+    {
+        // The own files come first, but functions of the library are only the last choice.
+        inputs.insert(index < required ? inputs.begin() + static_cast<std::ptrdiff_t>(index)
+                                       : inputs.end(),
+                      {.name = std::string(names[index]),
+                       .content = files[index],
+                       .isOptional = index >= required});
+    }
+    return link::link(inputs,
+                      {.strip = options.strip ? link::StripKind::All : link::StripKind::None,
+                       .dropsUnused = true,
+                       .hasUnwindTable = false,
+                       .executor = options.executor},
+                      diagnostics);
 }
 
 std::optional<std::vector<std::uint8_t>>
