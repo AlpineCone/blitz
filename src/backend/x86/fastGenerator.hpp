@@ -97,6 +97,16 @@ private:
 
     [[nodiscard]] bool checkTypes(Instruction instruction);
     [[nodiscard]] bool isSupported(Type type) const;
+
+    // An `f80` only moves through memory. Calculations with it, `f128` and the short formats have
+    // become calls before.
+    [[nodiscard]] static bool isLongDouble(Type type)
+    {
+        return type == Type::floatingPoint(FloatKind::F80);
+    }
+
+    // Copies an `f80`.
+    void copyLongDouble(const Address& to, const Address& from);
     [[nodiscard]] StorageInfo storageFor(Type type) const;
     [[nodiscard]] unsigned widthOf(Value value) const;
 

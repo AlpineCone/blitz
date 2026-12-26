@@ -1,5 +1,6 @@
 #include "backend/x86/fastGenerator.hpp"
 
+#include <algorithm>
 #include <limits>
 
 // How the fast generator reads and writes values.
@@ -16,6 +17,12 @@ Address frameAddress(std::int32_t offset)
     return {.base = Register::Rbp, .displacement = offset};
 }
 
+// Whether values take 16 bytes and use whole vector registers.
+bool isWide(const codegen::StorageInfo& info)
+{
+    return info.size == 16;
+}
+
 Width slotWidth(const codegen::StorageInfo& info)
 {
     return info.size <= 4 ? Width::Bits32 : Width::Bits64;
@@ -30,14 +37,18 @@ bool fitsImmediate(std::int64_t value)
 
 void TrackedMachine::store(std::int32_t slot, Register from, const codegen::StorageInfo& info)
 {
-    encoder.emitStore(isVector(from) ? Form::FloatStore : Form::MovRmReg, slotWidth(info),
-                      frameAddress(slot), from);
+    encoder.emitStore(isWide(info)     ? Form::MovupsRmReg
+                      : isVector(from) ? Form::FloatStore
+                                       : Form::MovRmReg,
+                      slotWidth(info), frameAddress(slot), from);
 }
 
 void TrackedMachine::load(Register to, std::int32_t slot, const codegen::StorageInfo& info)
 {
-    encoder.emit(isVector(to) ? Form::FloatLoad : Form::MovRegRm, slotWidth(info), to,
-                 frameAddress(slot));
+    encoder.emit(isWide(info)   ? Form::MovupsRegRm
+                 : isVector(to) ? Form::FloatLoad
+                                : Form::MovRegRm,
+                 slotWidth(info), to, frameAddress(slot));
 }
 
 void TrackedMachine::copy(Register to, Register from, const codegen::StorageInfo& info)
@@ -54,10 +65,13 @@ void TrackedMachine::copy(Register to, Register from, const codegen::StorageInfo
 
 FastGenerator::StorageInfo FastGenerator::storageFor(Type type) const
 {
-    if (type.isFloat() &&
-        (type.floatKind() == FloatKind::F32 || type.floatKind() == FloatKind::F64))
+    if (isLongDouble(type))
     {
-        return {.storage = Storage::Float, .size = type.elementBits(64) / 8};
+        return {.storage = Storage::Memory, .size = 16};
+    }
+    if (type.isFloat())
+    {
+        return {.storage = Storage::Float, .size = std::max(type.elementBits(64) / 8, 4U)};
     }
     return {.storage = Storage::General, .size = type.elementBits(64) <= 32 ? 4U : 8U};
 }

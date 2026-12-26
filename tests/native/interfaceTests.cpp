@@ -28,6 +28,8 @@ struct Large
     std::int64_t words[3];
 };
 
+__extension__ using Wide = __int128;
+
 struct Huge
 {
     std::int64_t words[25];
@@ -132,6 +134,7 @@ extern "C"
     std::int64_t lilCallsBack(std::int64_t (*callback)(std::int64_t), std::int64_t a);
     int lilCounters();
     Pair lilTailCall(std::int64_t a, std::int64_t b);
+    Wide lilDivide(Wide a, Wide b);
 
     extern int LilCounter;
     extern thread_local constinit int LilThreadCounter;
@@ -207,6 +210,14 @@ const TestCase Calls("Native: LIL calls C functions as the convention requires",
         sum += kept ^ round;
     }
     test.expectEqual(sum, 110678);
+});
+
+const TestCase Helpers("Native: objects bring the functions that they need", [](Test& test)
+{
+    const Wide left = -(Wide{7} << 90) + 12345;
+    const Wide right = Wide{987654321} << 20;
+    test.expect(lilDivide(left, right) == left / right);
+    test.expect(lilDivide(left, -3) == left / -3);
 });
 
 const TestCase Variables("Native: LIL and C++ share variables", [](Test& test)

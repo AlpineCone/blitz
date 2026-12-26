@@ -21,14 +21,25 @@ using namespace lil;
 
 void addMain(Module& module, std::span<const TestCall> calls)
 {
-    std::uint64_t resultCount = 0;
+    // Each result starts at a multiple of its alignment, but at least of 8 bytes.
+    const auto placeResult = [&](Type type, std::uint64_t& offset)
+    {
+        const MemoryLayout layout = memoryLayout(type, module.layout());
+        const std::uint64_t place = alignTo(offset, std::max<std::uint64_t>(layout.alignment, 8));
+        offset = place + alignTo(layout.size, 8);
+        return place;
+    };
+    std::uint64_t resultSize = 0;
     for (const TestCall& call : calls)
     {
-        resultCount += module.function(call.function)->signature().results.size();
+        for (const Type type : module.function(call.function)->signature().results)
+        {
+            static_cast<void>(placeResult(type, resultSize));
+        }
     }
     const Type word = Type::integer(64);
-    const Symbol results = module.addGlobal("nativeTestResults", {.zeroTail = resultCount * 8 + 8});
-    module.info(results).alignment = 8;
+    const Symbol results = module.addGlobal("nativeTestResults", {.zeroTail = resultSize + 8});
+    module.info(results).alignment = 64;
     Symbol systemCall = module.find("__blitz_syscall");
     if (!systemCall.isValid())
     {
@@ -42,7 +53,7 @@ void addMain(Module& module, std::span<const TestCall> calls)
 
     Function& main = module.addFunction("main", {.results = {Type::integer(32)}}, Linkage::Export);
     Builder builder(main, main.addEntry());
-    std::int64_t offset = 0;
+    std::uint64_t offset = 0;
     for (const TestCall& call : calls)
     {
         const Signature& signature = module.function(call.function)->signature();
@@ -52,32 +63,46 @@ void addMain(Module& module, std::span<const TestCall> calls)
             const Type type = signature.parameters[index].type;
             const std::uint64_t bits = call.arguments[index];
             const Type integer = Type::integer(type.elementBits(64));
-            const WideInt value(integer.intWidth(), {&bits, 1});
-            arguments.push(
-                type.isFloat()
-                    ? main.floatConstant(type, FloatValue::fromBits(type.floatKind(), value))
-                : type.isPointer()
+            // Fills wide numbers with different words.
+            std::uint64_t words[] = {bits, bits * 0x9e3779b97f4a7c15, ~bits, bits >> 7};
+            if (type.holdsFloats() && type.floatKind() == FloatKind::F80)
+            {
+                // Processors reject numbers without the leading one.
+                words[0] |= std::uint64_t{1} << 63;
+                words[1] |= 1;
+            }
+            const WideInt value =
+                WideInt(256, words).resize(integer.intWidth(), Signedness::Signed);
+            const Value single =
+                type.holdsFloats()
+                    ? main.floatConstant(type.element(),
+                                         FloatValue::fromBits(type.floatKind(), value))
+                : type.holdsPointers()
                     ? builder.convert(Opcode::PtrFromInt, type, main.intConstant(integer, value))
-                    : main.intConstant(integer, value));
+                    : main.intConstant(integer, value);
+            arguments.push(type.isVector() ? main.splatConstant(type, single) : single);
         }
         for (Value result : builder.call(call.function, arguments))
         {
             const Type type = main.type(result);
-            if (type.isFloat())
+            if (type.holdsFloats())
             {
                 const Value isNan = builder.compare(FloatPredicate::Unordered, result, result);
-                const FloatValue nan = FloatValue::quietNan(type.floatKind());
-                result = builder.select(isNan, main.floatConstant(type, nan), result);
+                const Value nan =
+                    main.floatConstant(type.element(), FloatValue::quietNan(type.floatKind()));
+                result = builder.select(
+                    isNan, type.isVector() ? main.splatConstant(type, nan) : nan, result);
             }
-            builder.store(
-                result, builder.pointerAdd(main.address(results), main.intConstant(word, offset)));
-            offset += 8;
+            const auto place = static_cast<std::int64_t>(placeResult(type, offset));
+            builder.store(result,
+                          builder.pointerAdd(main.address(results), main.intConstant(word, place)));
         }
     }
     const Value address = builder.convert(Opcode::PtrExpose, word, main.address(results));
     const auto number = [&](std::int64_t value) { return main.intConstant(word, value); };
-    const std::vector<Value> arguments = {number(1), number(1), address,  number(offset),
-                                          number(0), number(0), number(0)};
+    const std::vector<Value> arguments = {
+        number(1), number(1), address,  number(static_cast<std::int64_t>(offset)),
+        number(0), number(0), number(0)};
     builder.call(systemCall, arguments);
     builder.ret({main.intConstant(Type::integer(32), 0)});
 }
@@ -85,7 +110,8 @@ void addMain(Module& module, std::span<const TestCall> calls)
 RunResult interpret(const Module& module)
 {
     RunResult result;
-    Interpreter interpreter(module);
+    // Native code uses the smallest scalable vectors.
+    Interpreter interpreter(module, {.vectorScale = 1});
     interpreter.provide("__blitz_syscall",
                         [&](Interpreter& self, std::span<const RuntimeValue> arguments)
     {

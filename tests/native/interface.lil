@@ -131,3 +131,10 @@ entry:
 }
 
 extern fn @cppSum(ptr byval(200, 8), i32) -> i64
+
+// Needs functions that come with the object file.
+export fn @lilDivide(i128 %a, i128 %b) -> i128 {
+entry:
+    %r = div.s.i128 %a, %b
+    ret %r
+}

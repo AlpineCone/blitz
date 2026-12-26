@@ -99,7 +99,6 @@ const TestCase Programs("HIL: programs end as their comments say", [](Test& test
             continue;
         }
         checkPrinting(test, loaded, name);
-        const bool isCompiled = !text.starts_with("// Not compiled yet");
         std::vector<TestCall> returning;
         for (const Expectation& expectation : findExpectations(text, "\nexport ", ' '))
         {
@@ -118,7 +117,7 @@ const TestCase Programs("HIL: programs end as their comments say", [](Test& test
             {
                 returning.push_back({.function = symbol});
             }
-            else if (outcome.kind == lil::OutcomeKind::Trapped && isCompiled)
+            else if (outcome.kind == lil::OutcomeKind::Trapped)
             {
                 // A trap ends the program, so each one needs its own.
                 const Loaded alone = load(text);
@@ -127,7 +126,7 @@ const TestCase Programs("HIL: programs end as their comments say", [](Test& test
                 runExecutable(test, *alone.lil, expectation.function);
             }
         }
-        if (isCompiled && !returning.empty())
+        if (!returning.empty())
         {
             addMain(*loaded.lil, returning);
             runExecutable(test, *loaded.lil, name);

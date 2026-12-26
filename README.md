@@ -9,7 +9,8 @@ It is at an early stage. It compiles HIL, its C-like language for frontends, to 
 - `types`: the HIL type table and memory layout
 - `hil`: the language for frontends, with a C++ builder, a text form, checks and a translation to LIL. [docs/hil.md](docs/hil.md) defines it
 - `lil`: the language that the optimizer works on, with a builder, a text form, a verifier and an interpreter. [docs/lil.md](docs/lil.md) defines it
-- `codegen` and `backend/x86`: a one-pass code generator for fast compilation. Vectors, integers wider than 64 bits, `bf16`, `f16`, `f80`, `f128` and unwinding are missing so far
+- `codegen` and `backend/x86`: a one-pass code generator for fast compilation. It first splits vectors, wide integers and the less common floats into parts that every processor has. Unwinding is missing so far
+- `runtime`: helper functions for wide division and software floats, written in HIL. Programs only get the ones that they use
 - `object` and `link`: ELF object files, and a linker for static executables
 - `driver`: all of it together, from a module to a file or to code in memory
 

@@ -7,7 +7,9 @@
 #include "support/randomOperations.hpp"
 #include "support/test.hpp"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -38,6 +40,7 @@ public:
 
     void run()
     {
+        usesAllTypes = random.flip();
         // Small programs make it easier to see what went wrong.
         listSize = 1 + random.below(6);
         const std::uint64_t count = 1 + random.below(4);
@@ -72,7 +75,7 @@ private:
         std::vector<Type> types;
         for (std::uint64_t left = random.below(limit + 1); left != 0; --left)
         {
-            types.push_back(anyScalar());
+            types.push_back(anyType());
         }
         return types;
     }
@@ -90,9 +93,15 @@ private:
         }
         // Some functions end by calling an earlier one with the same results. It cannot need more
         // space for arguments than the function itself got.
-        const Symbol last = functions.empty() || random.below(3) != 0
-                                ? Symbol()
-                                : functions[random.below(functions.size())];
+        Symbol last = functions.empty() || random.below(3) != 0
+                          ? Symbol()
+                          : functions[random.below(functions.size())];
+        if (last.isValid() && !std::ranges::all_of(module.function(last)->signature().parameters,
+                                                   [&](const Parameter& parameter)
+        { return isPlain(parameter.type); }))
+        {
+            last = {};
+        }
         if (last.isValid())
         {
             const Signature& other = module.function(last)->signature();
@@ -101,19 +110,22 @@ private:
             {
                 signature.parameters = other.parameters;
             }
+            signature.convention = other.convention;
         }
+        else if (random.below(4) == 0)
+        {
+            signature.convention = CallingConvention::Auto;
+        }
+        const bool isInternal = signature.convention == CallingConvention::Auto || random.flip();
         function = &module.addFunction(std::format("f{}", index), signature,
-                                       random.flip() ? Linkage::Internal : Linkage::Export);
+                                       isInternal ? Linkage::Internal : Linkage::Export);
         values.clear();
         inexact.clear();
         Builder builder(*function, function->addEntry());
         for (const Value parameter : function->parameters(builder.block()))
         {
             values.push_back(parameter);
-            if (function->type(parameter).isFloat())
-            {
-                inexact.insert(parameter.index());
-            }
+            noteResult(parameter);
         }
         places = {function->address(global)};
         for (std::uint64_t slot = random.below(3); slot != 0; --slot)
@@ -136,6 +148,14 @@ private:
             results.push(pick(type));
         }
         builder.ret(results);
+    }
+
+    // Whether every processor has registers for the type.
+    static bool isPlain(Type type)
+    {
+        return !type.isVector() && (type.isInt() ? type.intWidth() <= 64
+                                                 : type.floatKind() == FloatKind::F32 ||
+                                                       type.floatKind() == FloatKind::F64);
     }
 
     Value number(std::uint64_t value)
@@ -188,8 +208,8 @@ private:
     // Divisions that do not trap.
     void addDivision(Builder& builder)
     {
-        constexpr std::uint32_t widths[] = {3, 8, 16, 17, 32, 64};
-        const Type type = Type::integer(widths[random.below(std::size(widths))]);
+        constexpr std::uint32_t widths[] = {3, 8, 16, 17, 32, 64, 65, 100, 128, 200, 256, 320};
+        const Type type = Type::integer(widths[random.below(usesAllTypes ? 12 : 6)]);
         const bool isSigned = random.flip();
         Value left = pick(type);
         const Value one = function->intConstant(type, 1);
@@ -219,23 +239,37 @@ private:
 
     void addMemoryAccess(Builder& builder)
     {
-        const Type type = anyScalar();
-        const std::uint64_t size = accessSize(type, module.layout());
-        const Value address = anyAddress(builder, std::bit_ceil(size));
+        const Type type = anyType();
+        const std::uint64_t size = std::bit_ceil(memoryLayout(type, module.layout()).size);
+        if (size > slotSize)
+        {
+            return;
+        }
+        const std::uint64_t natural = memoryLayout(type, module.layout()).alignment;
+        const std::uint64_t alignment =
+            std::min({size, natural, std::uint64_t{16}}) >> (usesAllTypes ? random.below(2) : 0);
+        const Value address = anyAddress(builder, size);
+        const bool holdsAnyBits =
+            type.holdsFloats() ? type.floatKind() != FloatKind::F80
+                               : type.intWidth() >= 8 && std::has_single_bit(type.intWidth());
         if (random.flip())
         {
-            builder.store(pick(type, true), address);
-            values.push_back(builder.load(type, address));
+            builder.store(pick(type, true), address, alignment);
+            values.push_back(builder.load(type, address, alignment));
         }
-        else if (type.isFloat() || (type.intWidth() >= 8 && std::has_single_bit(type.intWidth())))
+        else if (holdsAnyBits)
         {
-            values.push_back(builder.load(type, address));
+            values.push_back(builder.load(type, address, alignment));
         }
     }
 
     void addAtomic(Builder& builder)
     {
         const Type type = anyScalar();
+        if (!isPlain(type))
+        {
+            return;
+        }
         const std::uint64_t size = accessSize(type, module.layout());
         const Value address = anyAddress(builder, std::bit_ceil(size));
         builder.atomicStore(pick(type, true), address,
@@ -305,11 +339,7 @@ private:
         types = anyTypes(5);
         for (const Type type : types)
         {
-            const Value parameter = function->addParameter(join, type);
-            if (type.isFloat())
-            {
-                inexact.insert(parameter.index());
-            }
+            noteResult(function->addParameter(join, type));
         }
         return join;
     }
@@ -351,15 +381,12 @@ private:
 
     void addSelect(Builder& builder)
     {
-        const Type type = anyScalar();
+        const Type type = anyType();
         const Value yes = pick(type);
         const Value no = pick(type);
         const Value result = builder.select(anyCondition(builder), yes, no);
         values.push_back(result);
-        if (type.isFloat())
-        {
-            inexact.insert(result.index());
-        }
+        noteResult(result);
     }
 
     void addChoice(Builder& builder, unsigned depth)
@@ -399,11 +426,7 @@ private:
         const Block after = function->addBlock();
         for (const Type type : types)
         {
-            const Value parameter = function->addParameter(loop, type);
-            if (type.isFloat())
-            {
-                inexact.insert(parameter.index());
-            }
+            noteResult(function->addParameter(loop, type));
         }
         SmallVector<Value, 8> start = pickAll(types);
         start[0] = function->intConstant(counter, 0);
@@ -532,15 +555,13 @@ private:
         const Signature& signature = module.function(callee)->signature();
         const auto arguments = pickArguments(callee);
         const ValueRange results =
-            random.flip() ? builder.call(callee, arguments)
-                          : builder.callIndirect(function->address(callee), signature, arguments);
+            signature.convention == CallingConvention::Auto || random.flip()
+                ? builder.call(callee, arguments)
+                : builder.callIndirect(function->address(callee), signature, arguments);
         for (const Value result : results)
         {
             values.push_back(result);
-            if (function->type(result).isFloat())
-            {
-                inexact.insert(result.index());
-            }
+            noteResult(result);
         }
     }
 

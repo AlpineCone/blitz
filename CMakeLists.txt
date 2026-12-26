@@ -45,9 +45,16 @@ add_library(blitz
     src/base/words.cpp
     src/codegen/backend.cpp
     src/codegen/compile.cpp
+    src/codegen/floatMath.cpp
+    src/codegen/legalize.cpp
+    src/codegen/legalizeValues.cpp
     src/codegen/livePlan.cpp
+    src/codegen/runtimeFunctions.cpp
+    src/codegen/splitSignature.cpp
+    src/codegen/wordMath.cpp
     src/driver/build.cpp
     src/driver/jit.cpp
+    src/driver/numberLibrary.cpp
     src/driver/runtimeLibrary.cpp
     src/hil/bodyParser.cpp
     src/hil/bodyPrinter.cpp
@@ -96,6 +103,9 @@ add_library(blitz
     src/link/memoryImage.cpp
     src/link/relocation.cpp
     src/object/elf.cpp
+    src/object/merge.cpp
+    src/runtime/floats.cpp
+    src/runtime/integers.cpp
     src/target/cpuFeatures.cpp
     src/target/dataLayout.cpp
     src/target/hostCpu.cpp

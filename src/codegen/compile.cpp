@@ -1,10 +1,14 @@
 #include "blitz/codegen/compile.hpp"
 
+#include "blitz/lil/controlFlow.hpp"
 #include "codegen/backend.hpp"
+#include "codegen/legalize.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <format>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,8 +27,10 @@ constexpr std::uint64_t FunctionAlignment = 16;
 class ObjectBuilder
 {
 public:
-    explicit ObjectBuilder(const lil::Module& source)
-        : module(source), result{.target = source.target()}
+    // `declarations` also has the runtime functions behind the symbols of the module, if there
+    // are any.
+    ObjectBuilder(const lil::Module& source, const lil::Module* declarations)
+        : module(source), extended(declarations), result{.target = source.target()}
     {
         // The symbols keep their numbers.
         for (std::size_t index = 0; index < module.symbolCount(); ++index)
@@ -46,6 +52,7 @@ public:
         for (object::Relocation& relocation : code.relocations)
         {
             relocation.offset += start;
+            relocation.symbol = finalSymbol(relocation.symbol);
             data.relocations.push_back(relocation);
         }
     }
@@ -125,6 +132,26 @@ private:
         result.symbols.push_back(std::move(data));
     }
 
+    // Adds the runtime functions that are really used.
+    object::Symbol finalSymbol(object::Symbol symbol)
+    {
+        if (symbol.index() < module.symbolCount())
+        {
+            return symbol;
+        }
+        const std::size_t number = symbol.index() - module.symbolCount();
+        runtimeSymbols.resize(std::max(runtimeSymbols.size(), number + 1));
+        if (!runtimeSymbols[number].isValid())
+        {
+            runtimeSymbols[number] = object::Symbol(result.symbols.size());
+            result.symbols.push_back(
+                {.name = std::string(extended->name(lil::Symbol(symbol.index()))),
+                 .binding = object::Binding::Global,
+                 .kind = object::SymbolKind::Function});
+        }
+        return runtimeSymbols[number];
+    }
+
     void define(lil::Symbol symbol, object::Section section, std::uint64_t offset,
                 std::uint64_t size)
     {
@@ -166,7 +193,62 @@ private:
     }
 
     const lil::Module& module;
+    const lil::Module* extended;
     object::Object result;
+    std::vector<object::Symbol> runtimeSymbols;
+};
+
+// Generates code for one function after the other. Prepares the module for functions that have
+// to be rewritten when the first one appears.
+class ModuleGenerator
+{
+public:
+    ModuleGenerator(const lil::Module& source, const CpuFeatures& cpu)
+        : module(source), features(cpu)
+    {}
+
+    // Called from any thread, each with its own generator.
+    FunctionCode generate(FunctionGenerator& generator, lil::Symbol symbol)
+    {
+        const lil::Function& function = *module.function(symbol);
+        if (!Legalizer::isNeeded(function, features))
+        {
+            return generator.generate(function);
+        }
+        std::call_once(prepared,
+                       [&] { legalizer = std::make_unique<Legalizer>(module, features); });
+        std::optional<lil::Function> placed;
+        if (function.hasFloating())
+        {
+            lil::placeFloating(placed.emplace(function));
+        }
+        Legalizer::Legalized legalized = legalizer->legalize(placed ? *placed : function);
+        if (!legalized.errors.empty())
+        {
+            return {.errors = std::move(legalized.errors)};
+        }
+        FunctionCode code = generator.generate(legalized.function);
+        for (GenerateError& error : code.errors)
+        {
+            // The caller only knows the original function.
+            error.location = error.instruction.isValid()
+                                 ? legalized.function.location(error.instruction)
+                                 : SourceLocation();
+            error.instruction = {};
+        }
+        return code;
+    }
+
+    [[nodiscard]] const lil::Module* declarations() const
+    {
+        return legalizer ? &legalizer->module() : nullptr;
+    }
+
+private:
+    const lil::Module& module;
+    const CpuFeatures& features;
+    std::once_flag prepared;
+    std::unique_ptr<Legalizer> legalizer;
 };
 
 } // namespace
@@ -193,12 +275,13 @@ std::optional<object::Object> compile(const lil::Module& module, Diagnostics& di
         }
     }
     std::vector<FunctionCode> codes(functions.size());
+    ModuleGenerator work(module, features);
     const auto generateRange = [&](std::size_t first, std::size_t end)
     {
         const std::unique_ptr<FunctionGenerator> generator = createFastGenerator(features);
         for (std::size_t index = first; index < end; ++index)
         {
-            codes[index] = generator->generate(*module.function(functions[index]));
+            codes[index] = work.generate(*generator, functions[index]);
         }
     };
     if (options.executor == nullptr)
@@ -221,9 +304,8 @@ std::optional<object::Object> compile(const lil::Module& module, Diagnostics& di
         for (const GenerateError& error : codes[index].errors)
         {
             isComplete = false;
-            const SourceLocation location = error.instruction.isValid()
-                                                ? function.location(error.instruction)
-                                                : SourceLocation();
+            const SourceLocation location =
+                error.instruction.isValid() ? function.location(error.instruction) : error.location;
             diagnostics.error(location, std::format("in `@{}`: {}", module.name(functions[index]),
                                                     error.message));
         }
@@ -232,7 +314,7 @@ std::optional<object::Object> compile(const lil::Module& module, Diagnostics& di
     {
         return std::nullopt;
     }
-    ObjectBuilder builder(module);
+    ObjectBuilder builder(module, work.declarations());
     for (std::size_t index = 0; index < functions.size(); ++index)
     {
         builder.addFunction(functions[index], std::move(codes[index]));

@@ -70,7 +70,7 @@ buildObject(const lil::Module& module, Diagnostics& diagnostics, const BuildOpti
                                           module.target().toString()));
         return std::nullopt;
     }
-    const std::optional<Object> object = codegen::compile(
+    const std::optional<Object> object = compileComplete(
         module, diagnostics, {.features = options.features, .executor = options.executor});
     if (!object)
     {
@@ -97,7 +97,7 @@ buildExecutable(const lil::Module& module, Diagnostics& diagnostics, const Build
     }
     const codegen::CompileOptions compileOptions{.features = options.features,
                                                  .executor = options.executor};
-    std::optional<Object> program = codegen::compile(module, diagnostics, compileOptions);
+    std::optional<Object> program = compileComplete(module, diagnostics, compileOptions);
     if (!program)
     {
         return std::nullopt;

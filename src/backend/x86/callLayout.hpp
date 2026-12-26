@@ -15,8 +15,9 @@ struct Place
 {
     Register reg = Register::None;
     std::uint32_t stackOffset = 0; // From the lowest address of the arguments in memory.
+    bool isX87 = false;            // At the top of the x87 stack, as C returns an `f80`.
 
-    [[nodiscard]] bool isInMemory() const { return reg == Register::None; }
+    [[nodiscard]] bool isInMemory() const { return reg == Register::None && !isX87; }
 };
 
 struct CallLayout

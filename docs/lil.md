@@ -297,6 +297,21 @@ The parameters belong to the first block, which cannot be a branch target. Slots
 | `byval(size, align)` | Points to a struct that the convention passes by value |
 | `nonnull` | Poison if the argument is null |
 
+### Wide types in C signatures
+
+With the conventions of C, values that C also has go where its compilers expect them:
+
+| Type | C type | Place on x86-64 Linux |
+| --- | --- | --- |
+| `i65` to `i128` | `__int128`, `_BitInt` | Two general registers, or the stack if fewer are left |
+| Wider integers | `_BitInt` | The stack, and results in memory |
+| `f16` `bf16` `f128` | `_Float16` `__bf16` `__float128` | One vector register |
+| `f80` | `long double` | The stack, and results in an x87 register |
+| Vectors of 8 and 16 bytes | `__m64`, `__m128` | One vector register |
+| Vectors of 32 and 64 bytes | `__m256`, `__m512` | The stack, and results in memory. C does the same for programs that do not require larger registers |
+
+The lanes of all other vectors travel as if they were separate values. If the results need more than eight registers of a kind, they are returned in memory.
+
 ## Globals
 
 ```
@@ -324,6 +339,19 @@ entry:
     ret %b
 }
 ```
+
+## What the code generator does not support yet
+
+It reports an error for these:
+
+- `invoke`, `unwind` and other unwinding
+- The convention `win64`
+- Atomic accesses to integers wider than 64 bits, and to floats other than `f32` and `f64`
+- Tail calls that need more stack space for arguments than the function itself got, or that pass structs or 16-byte values on the stack
+- Masked accesses outside of the normal address space
+- Values that C passes in memory as extra arguments of a variadic function
+
+Scalable vectors have a `vscale` of 1 for now. A processor instruction that is missing, such as for `f128` or dividing 128-bit integers, becomes a call to a small library that Blitz compiles into the object. So programs need no other library for them.
 
 ## Planned additions
 

@@ -18,6 +18,7 @@ struct GenerateError
 {
     lil::Instruction instruction; // Invalid when it concerns the whole function.
     std::string message;
+    SourceLocation location = {}; // Used when there is no instruction.
 };
 
 // The machine code of one function. References name the symbols of the module, whose numbers

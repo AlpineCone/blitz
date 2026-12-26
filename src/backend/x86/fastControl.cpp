@@ -1,6 +1,7 @@
 #include "backend/x86/fastGenerator.hpp"
 
 #include <algorithm>
+#include <format>
 
 // Calls and control flow in the fast generator.
 namespace blitz::x86
@@ -143,6 +144,10 @@ void FastGenerator::loadArguments(const lil::Signature& signature, const CallLay
         {
             copyStruct(target, arguments[index], signature.parameters[index].size);
         }
+        else if (storageFor(typeOf(arguments[index])).size == 16)
+        {
+            storeValue(target, arguments[index]);
+        }
         else
         {
             const lil::Extension extension = extensionOf(index);
@@ -259,7 +264,21 @@ void FastGenerator::generateCall(Instruction instruction)
     }
     for (std::size_t index = 0; index < layout.results.size(); ++index)
     {
-        defineResult(instruction, layout.results[index].reg, index);
+        const Value result = function->results(instruction)[index];
+        if (!layout.results[index].isX87)
+        {
+            defineResult(instruction, layout.results[index].reg, index);
+        }
+        else if (plan.useCount(result) == 0)
+        {
+            encoder.emit(Form::X87Pop);
+        }
+        else
+        {
+            const std::int32_t slot = tracker.defineInSlot(result, storageFor(typeOf(result)));
+            encoder.emit(Form::X87StoreExtended, Width::Bits32,
+                         Address{.base = Register::Rbp, .displacement = slot});
+        }
     }
 }
 
@@ -298,6 +317,12 @@ void FastGenerator::generateTailCall(Instruction instruction)
         if (signature.parameters[index].pass == PassKind::ByValue)
         {
             unsupported("a tail call that passes a struct by value");
+            return;
+        }
+        if (storageFor(typeOf(arguments[index])).size == 16)
+        {
+            unsupported(std::format("a tail call that passes `{}` on the stack",
+                                    typeOf(arguments[index]).toString()));
             return;
         }
         const std::uint32_t pins = tracker.pins();
@@ -366,14 +391,23 @@ void FastGenerator::generateTailCall(Instruction instruction)
 void FastGenerator::generateReturn(Instruction instruction)
 {
     const auto operands = function->operands(instruction);
-    SmallVector<Register, 8> targets;
-    for (const Place& place : ownLayout.results)
+    if (ownLayout.results.size() == operands.size())
     {
-        targets.push(place.reg);
-    }
-    if (targets.size() == operands.size())
-    {
-        loadRegisters(targets, operands, AllRegisters);
+        SmallVector<Register, 8> targets;
+        SmallVector<Value, 8> values;
+        for (std::size_t index = 0; index < operands.size(); ++index)
+        {
+            if (!ownLayout.results[index].isX87)
+            {
+                targets.push(ownLayout.results[index].reg);
+                values.push(operands[index]);
+                continue;
+            }
+            encoder.emit(
+                Form::X87LoadExtended, Width::Bits32,
+                Address{.base = Register::Rbp, .displacement = tracker.store(operands[index])});
+        }
+        loadRegisters(targets, values, AllRegisters);
     }
     if (structReturnSlot != 0 && operands.empty())
     {

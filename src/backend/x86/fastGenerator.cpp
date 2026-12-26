@@ -53,11 +53,7 @@ bool FastGenerator::isSupported(Type type) const
     {
         return type.intWidth() <= 64;
     }
-    if (type.isFloat())
-    {
-        return type.floatKind() == FloatKind::F32 || type.floatKind() == FloatKind::F64;
-    }
-    return type.isPointer();
+    return type.isFloat() || type.isPointer();
 }
 
 bool FastGenerator::checkTypes(Instruction instruction)

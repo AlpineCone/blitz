@@ -47,7 +47,8 @@ void FastGenerator::loadFrom(Register reg, const Address& address, Type type)
 {
     if (isVector(reg))
     {
-        encoder.emit(Form::FloatLoad, floatWidth(type), reg, address);
+        encoder.emit(storageFor(type).size == 16 ? Form::MovupsRegRm : Form::FloatLoad,
+                     floatWidth(type), reg, address);
         return;
     }
     const Width width = memoryWidth(type);
@@ -61,14 +62,36 @@ void FastGenerator::generateLoad(Instruction instruction)
 {
     const Value result = function->result(instruction);
     const Address address = addressOf(function->operands(instruction)[0]);
+    if (isLongDouble(typeOf(result)))
+    {
+        const std::int32_t slot = tracker.defineInSlot(result, storageFor(typeOf(result)));
+        copyLongDouble({.base = Register::Rbp, .displacement = slot}, address);
+        return;
+    }
     const Register reg = newRegister(typeOf(result));
     loadFrom(reg, address, typeOf(result));
     define(result, reg);
 }
 
+void FastGenerator::copyLongDouble(const Address& to, const Address& from)
+{
+    encoder.emit(Form::X87LoadExtended, Width::Bits32, from);
+    encoder.emit(Form::X87StoreExtended, Width::Bits32, to);
+}
+
 void FastGenerator::storeValue(const Address& address, Value value)
 {
     const Type type = typeOf(value);
+    if (isLongDouble(type))
+    {
+        copyLongDouble(address, {.base = Register::Rbp, .displacement = tracker.store(value)});
+        return;
+    }
+    if (storageFor(type).size == 16)
+    {
+        encoder.emitStore(Form::MovupsRmReg, Width::Bits32, address, use(value));
+        return;
+    }
     const Width width = memoryWidth(type);
     const std::optional<std::uint64_t> bits = function->constantWord(value);
     if (bits && (width != Width::Bits64 || *bits == static_cast<std::uint64_t>(std::int64_t{

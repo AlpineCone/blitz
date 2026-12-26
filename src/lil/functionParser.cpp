@@ -580,12 +580,13 @@ bool FunctionParser::readEnd(Draft& draft)
     default:
         break;
     }
-    // Whatever starts a new line of code after a `ret` is not one of its values.
+    // Whatever starts a new line of code after a `ret` is not one of its values. Without a type,
+    // `splat` is a constant.
     const std::string_view next = reader.spelling(reader.peek());
-    const bool isCode = reader.isAt(TokenKind::BlockNumber) || reader.isAt('}') ||
-                        reader.isAt(TokenKind::End) ||
-                        labels.contains(static_cast<std::uint32_t>(reader.position)) ||
-                        (reader.isAt(TokenKind::Word) && findOperation(next).has_value());
+    const bool isCode =
+        reader.isAt(TokenKind::BlockNumber) || reader.isAt('}') || reader.isAt(TokenKind::End) ||
+        labels.contains(static_cast<std::uint32_t>(reader.position)) ||
+        (reader.isAt(TokenKind::Word) && next != "splat" && findOperation(next).has_value());
     const bool hasValues = !isCode;
     for (std::size_t index = 0; hasValues && (index == 0 || reader.accept(',')); ++index)
     {

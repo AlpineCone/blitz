@@ -146,6 +146,25 @@ const TestCase Mistakes("JIT: explains what is wrong", [](Test& test)
     expect("export i32 f() { }", "`f` can end without returning a value");
 });
 
+const TestCase Helpers("JIT: each module can need the same helper functions", [](Test& test)
+{
+    Jit jit;
+    std::string errors;
+    test.expect(add(jit, R"(
+export i32 first(i64 number) { return @truncate(i32, (number as i128 << 70) / (1 << 68)); }
+)",
+                    errors));
+    test.expect(add(jit, R"(
+export i32 second(i64 number) { return @truncate(i32, (number as i128 << 70) / (1 << 69)); }
+)",
+                    errors));
+    if (test.expectEqual(errors, std::string()))
+    {
+        test.expectEqual(jit.function<std::int32_t(std::int64_t)>("first")(5), 20);
+        test.expectEqual(jit.function<std::int32_t(std::int64_t)>("second")(-5), -10);
+    }
+});
+
 #endif
 
 const TestCase OtherMachine("JIT: refuses code for another machine", [](Test& test)
