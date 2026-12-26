@@ -68,15 +68,24 @@ Assigned unreachable()
     return state;
 }
 
+// Names the function in messages that have no place in a source file.
+void report(const Module& module, Symbol symbol, SourceLocation location,
+            const std::string& message, Diagnostics& diagnostics)
+{
+    diagnostics.error(location, location.isValid()
+                                    ? message
+                                    : std::format("in `{}`: {}", module.name(symbol), message));
+}
+
 class BodyVerifier
 {
 public:
-    BodyVerifier(const Module& owner, const Body& source, Diagnostics& sink)
-        : module(owner), types(owner.types), body(source), diagnostics(sink),
+    BodyVerifier(const Module& owner, Symbol target, const Body& source, Diagnostics& sink)
+        : module(owner), types(owner.types), symbol(target), body(source), diagnostics(sink),
           declared(source.localCount()), exits(source.loopCount())
     {}
 
-    void verifyFunction(Symbol symbol)
+    void verifyFunction()
     {
         const Function& function = *module.function(symbol);
         for (std::size_t index = 0; index < types.members(function.type).size(); ++index)
@@ -111,9 +120,9 @@ private:
         bool isOpen = false;
     };
 
-    void error(Node place, std::string message)
+    void error(Node place, const std::string& message)
     {
-        diagnostics.error(body.location(place), std::move(message));
+        report(module, symbol, body.location(place), message, diagnostics);
     }
 
     [[nodiscard]] std::string nameOf(Local local) const
@@ -126,6 +135,7 @@ private:
     void declare(Local local, bool hasValue)
     {
         declared[local.index()] = true;
+        visible.push_back(local);
         state.set(local, hasValue);
     }
 
@@ -134,7 +144,7 @@ private:
         const Local local = body.local(node);
         if (!declared[local.index()])
         {
-            error(node, std::format("{} is used before it is declared", nameOf(local)));
+            error(node, std::format("{} is not declared here", nameOf(local)));
             declared[local.index()] = true;
         }
         else if (!state.has(local))
@@ -155,6 +165,34 @@ private:
         {
             visit(node);
         }
+    }
+
+    // Hides the variables that were declared since `visible` had the given size, except for the
+    // last ones.
+    void leaveScope(std::size_t start, std::size_t keptCount = 0)
+    {
+        const std::size_t end = visible.size() - keptCount;
+        for (std::size_t index = start; index < end; ++index)
+        {
+            declared[visible[index].index()] = false;
+        }
+        visible.erase(visible.begin() + static_cast<std::ptrdiff_t>(start),
+                      visible.begin() + static_cast<std::ptrdiff_t>(end));
+    }
+
+    void visitBlock(std::span<const Node> statements)
+    {
+        const std::size_t outer = visible.size();
+        for (const Node statement : statements)
+        {
+            const std::size_t start = visible.size();
+            visit(statement);
+            const NodeKind kind = body.kind(statement);
+            leaveScope(start, kind == NodeKind::Declare  ? 1
+                              : kind == NodeKind::Unpack ? body.children(statement).size() - 1
+                                                         : 0);
+        }
+        leaveScope(outer);
     }
 
     // Leaves the state for when the condition holds, and returns the one for when it does not.
@@ -187,6 +225,17 @@ private:
         {
             Assigned other = visitCondition(children[0]);
             std::swap(state, other);
+            return other;
+        }
+        case NodeKind::Is:
+        {
+            visit(children[0]);
+            Assigned other = state;
+            for (const Node part : children.subspan(1))
+            {
+                declare(body.local(part), true);
+                other.set(body.local(part), false);
+            }
             return other;
         }
         default:
@@ -278,8 +327,12 @@ private:
         case NodeKind::Variable:
             use(node);
             return;
+        case NodeKind::Block:
+            visitBlock(children);
+            return;
         case NodeKind::And:
         case NodeKind::Or:
+        case NodeKind::Is:
             state.join(visitCondition(node));
             return;
         case NodeKind::Select:
@@ -292,13 +345,6 @@ private:
             state.join(other);
             return;
         }
-        case NodeKind::Is:
-            visit(children[0]);
-            for (const Node part : children.subspan(1))
-            {
-                declare(body.local(part), true);
-            }
-            return;
         case NodeKind::Try:
             visit(children[0]);
             if (deferDepth != 0)
@@ -427,33 +473,100 @@ private:
 
     const Module& module;
     const TypeTable& types;
+    const Symbol symbol;
     const Body& body;
     Diagnostics& diagnostics;
     Assigned state;
     std::vector<bool> declared;
+    std::vector<Local> visible; // Those that are declared, in this order.
     std::vector<Exits> exits;
     std::size_t deferDepth = 0;
     Node allowedFallthrough = {};
 };
 
-// The code that follows visits the nodes with recursion, which needs some space on the stack for
-// each level.
-bool isShallow(const Body& body, Diagnostics& diagnostics)
+// Whether the node reads or names something without any effect, so that it can have several
+// parents. The index of an element must be a variable or number, because the code could become
+// very long otherwise.
+bool canBeShared(const Body& body, Node node)
+{
+    while (true)
+    {
+        switch (body.kind(node))
+        {
+        case NodeKind::Member:
+        case NodeKind::Deref:
+            node = body.child(node, 0);
+            break;
+        case NodeKind::Element:
+        {
+            const NodeKind index = body.kind(body.child(node, 1));
+            if (index != NodeKind::Variable && index != NodeKind::Integer)
+            {
+                return false;
+            }
+            node = body.child(node, 0);
+            break;
+        }
+        default:
+            return body.children(node).empty() && body.kind(node) < NodeKind::Block;
+        }
+    }
+}
+
+bool hasEffect(const NodeData& node)
+{
+    return node.kind == NodeKind::Call || node.kind == NodeKind::Try ||
+           (node.kind == NodeKind::Builtin &&
+            node.detailAs<BuiltinKind>() >= BuiltinKind::MemoryCopy) ||
+           (node.kind > NodeKind::Block && node.kind != NodeKind::Range &&
+            node.kind != NodeKind::SwitchCase && node.kind != NodeKind::MatchCase);
+}
+
+// Checks how the nodes are connected. Everything after this visits them with recursion, which
+// needs some space on the stack for each level.
+bool verifyShape(const Module& module, Symbol symbol, const Body& body, Diagnostics& diagnostics)
 {
     constexpr std::uint32_t Limit = 2000;
-    std::vector<std::uint32_t> depths(body.nodeCount());
-    for (std::size_t index = 0; index < depths.size(); ++index)
+    const auto fail = [&](Node node, const std::string& message)
     {
-        const Node node(index);
+        report(module, symbol, body.location(node), message, diagnostics);
+        return false;
+    };
+    // Every node is newer than its children. So the parents of a node come first here.
+    std::vector<std::uint32_t> levels(body.nodeCount()); // Zero for nodes that nothing uses.
+    levels[body.root.index()] = 1;
+    for (std::size_t index = body.nodeCount(); index != 0; --index)
+    {
+        const Node node(index - 1);
+        const std::uint32_t level = levels[node.index()];
+        if (level > Limit)
+        {
+            return fail(node, "this code is nested too deeply");
+        }
         for (const Node child : body.children(node))
         {
-            // Every node is newer than its children.
-            depths[index] = std::max(depths[index], depths[child.index()] + 1);
+            std::uint32_t& below = levels[child.index()];
+            if (level != 0 && below != 0 && !canBeShared(body, child))
+            {
+                return fail(child, "this value is used more than once; keep it in a variable, "
+                                   "such as with `let`");
+            }
+            below = level == 0 ? below : std::max(below, level + 1);
         }
-        if (depths[index] > Limit)
+    }
+    // The builders leave nodes behind when they convert something, but those have no effect.
+    std::vector<bool> isPart(body.nodeCount());
+    for (std::size_t index = body.nodeCount(); index != 0; --index)
+    {
+        const Node node(index - 1);
+        if (levels[node.index()] == 0 && !isPart[node.index()] && hasEffect(body.data(node)))
         {
-            diagnostics.error(body.location(node), "this code is nested too deeply");
-            return false;
+            return fail(node, "this expression or statement is never used");
+        }
+        for (const Node child : body.children(node))
+        {
+            isPart[child.index()] = isPart[child.index()] || (levels[node.index()] == 0 &&
+                                                              body.kind(node) != NodeKind::Block);
         }
     }
     return true;
@@ -464,38 +577,39 @@ bool isShallow(const Body& body, Diagnostics& diagnostics)
 bool verify(const Module& module, Diagnostics& diagnostics)
 {
     const std::size_t errors = diagnostics.errorCount();
+    bool isValid = true;
     for (std::size_t index = 0; index < module.symbolCount(); ++index)
     {
         const Symbol symbol(index);
+        const SymbolInfo& info = module.info(symbol);
         const Function* function = module.function(symbol);
         const Body& body = function != nullptr ? function->body : module.global(symbol)->body;
-        if (!body.root.isValid())
+        if (body.hasErrors())
         {
-            if (function == nullptr && !module.info(symbol).isExtern &&
-                !module.canBeZero(module.global(symbol)->type))
+            // The messages were given when it was built.
+            isValid = false;
+        }
+        else if (body.root.isValid())
+        {
+            if (verifyShape(module, symbol, body, diagnostics))
             {
-                diagnostics.error(module.info(symbol).location,
-                                  std::format("`{}` needs an initial value, because it holds a "
-                                              "pointer that must not be null",
-                                              module.name(symbol)));
+                BodyVerifier verifier(module, symbol, body, diagnostics);
+                function != nullptr ? verifier.verifyFunction() : verifier.verifyValue();
             }
-            continue;
         }
-        if (!isShallow(body, diagnostics))
+        else if (function != nullptr && !info.isExtern)
         {
-            continue;
+            diagnostics.error(info.location, std::format("`{}` has no code", module.name(symbol)));
         }
-        BodyVerifier verifier(module, body, diagnostics);
-        if (function != nullptr)
+        else if (!info.isExtern && !module.canBeZero(module.global(symbol)->type))
         {
-            verifier.verifyFunction(symbol);
-        }
-        else
-        {
-            verifier.verifyValue();
+            diagnostics.error(info.location,
+                              std::format("`{}` needs an initial value, because it holds a pointer "
+                                          "that must not be null",
+                                          module.name(symbol)));
         }
     }
-    return diagnostics.errorCount() == errors;
+    return isValid && diagnostics.errorCount() == errors;
 }
 
 } // namespace blitz::hil

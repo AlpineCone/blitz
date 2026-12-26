@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace blitz::hil
 {
@@ -27,6 +28,9 @@ public:
 
     // The place in the source that new nodes and messages refer to.
     void setLocation(SourceLocation position) { location = position; }
+
+    // Goes in front of messages without a place, such as `in `main``.
+    void setContext(std::string text) { context = std::move(text); }
 
     [[nodiscard]] SourceLocation currentLocation() const { return location; }
 
@@ -57,6 +61,8 @@ public:
 
     // Gives the expression the type, with a conversion if one happens on its own.
     Node coerce(Node node, Type type);
+    // Gives a literal the type that it has without any context, or reports that it needs one.
+    Node settle(Node node);
     // Whether `coerce` would accept a value of the first type for the second.
     [[nodiscard]] bool converts(Type from, Type to) const;
 
@@ -131,6 +137,9 @@ public:
 
     [[nodiscard]] const NodeData& data(Node node) const { return body.data(node); }
 
+    // The parts of the node that NodeKind lists.
+    [[nodiscard]] std::span<const Node> partsOf(Node node) const { return body.children(node); }
+
     [[nodiscard]] Type typeOf(Node node) const { return body.type(node); }
 
     [[nodiscard]] bool isInvalid(Node node) const { return kindOf(node) == NodeKind::Invalid; }
@@ -171,8 +180,6 @@ private:
     Node coerceList(Node node, Type type);
     // Gives both operands the same type.
     bool unify(Node& left, Node& right);
-    // Gives a literal the type that it has without any context, or reports that it needs one.
-    Node settle(Node node);
     Node foldLiterals(BinaryOperator operation, Node left, Node right);
     Node condition(Node node);
     Node index(Node node);
@@ -203,6 +210,7 @@ private:
     Type resultType;
     Diagnostics& diagnostics;
     SourceLocation location;
+    std::string context;
 };
 
 } // namespace blitz::hil

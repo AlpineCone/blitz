@@ -51,6 +51,7 @@ bool NodeBuilder::anyInvalid(std::initializer_list<Node> nodes) const
 Node NodeBuilder::addList(NodeKind kind, Type type, std::span<const Node> children,
                           std::uint64_t number, std::uint8_t detail)
 {
+    body.isBroken |= kind == NodeKind::Invalid;
     const Node node(body.nodes.size());
     body.nodes.push({.kind = kind,
                      .detail = detail,
@@ -81,14 +82,18 @@ Node NodeBuilder::addAt(Node place, NodeKind kind, Type type, std::initializer_l
 
 Node NodeBuilder::error(std::string message)
 {
-    diagnostics.error(location, std::move(message));
+    const bool needsContext = !location.isValid() && !context.empty();
+    diagnostics.error(location, needsContext ? context + ": " + message : std::move(message));
     return add(NodeKind::Invalid, {});
 }
 
 Node NodeBuilder::errorAt(Node place, std::string message)
 {
-    diagnostics.error(body.location(place), std::move(message));
-    return add(NodeKind::Invalid, {});
+    const SourceLocation outer = location;
+    location = body.location(place);
+    const Node result = error(std::move(message));
+    location = outer;
+    return result;
 }
 
 Node NodeBuilder::emptyIfInvalid(Node node)
@@ -191,7 +196,10 @@ Node NodeBuilder::uninit()
 
 Node NodeBuilder::local(Local variable)
 {
-    return add(NodeKind::Variable, body.data(variable).type, {}, variable.index());
+    // Without a type, there was an error about the variable.
+    return !body.data(variable).type.isValid()
+               ? add(NodeKind::Invalid, {})
+               : add(NodeKind::Variable, body.data(variable).type, {}, variable.index());
 }
 
 Node NodeBuilder::symbol(Symbol item)

@@ -78,6 +78,9 @@ public:
 
     [[nodiscard]] std::size_t loopCount() const { return loops.size(); }
 
+    // Whether something went wrong when it was built.
+    [[nodiscard]] bool hasErrors() const { return isBroken; }
+
     // The block of a function, or an initial value. Invalid for declarations.
     Node root = {};
 
@@ -96,6 +99,7 @@ private:
     SmallVector<FloatLiteral, 0> floats;
     SmallVector<LocalData, 0> locals;
     SmallVector<LoopData, 0> loops;
+    bool isBroken = false;
 };
 
 struct Function

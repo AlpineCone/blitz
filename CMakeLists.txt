@@ -48,6 +48,7 @@ add_library(blitz
     src/driver/runtimeLibrary.cpp
     src/hil/bodyParser.cpp
     src/hil/bodyPrinter.cpp
+    src/hil/builder.cpp
     src/hil/builtins.cpp
     src/hil/callInterface.cpp
     src/hil/callLowering.cpp
@@ -69,6 +70,7 @@ add_library(blitz
     src/hil/statements.cpp
     src/hil/tokenCursor.cpp
     src/hil/typeParser.cpp
+    src/hil/types.cpp
     src/hil/valueLowering.cpp
     src/hil/verifier.cpp
     src/lil/builder.cpp
