@@ -1,4 +1,5 @@
 #include "blitz/hil/nodeBuilder.hpp"
+#include "types/names.hpp"
 
 #include <algorithm>
 #include <format>
@@ -153,35 +154,11 @@ Node NodeBuilder::text(std::string_view content)
 
 Node NodeBuilder::zero(Type type)
 {
-    const auto findPointer = [&](auto&& self, Type part) -> bool
+    if (!checkStored(type))
     {
-        switch (types.kind(part))
-        {
-        case TypeKind::Pointer:
-            return !types.pointerOptions(part).isNullable;
-        case TypeKind::Function:
-            return true;
-        case TypeKind::Array:
-            return types.count(part) != 0 && self(self, types.element(part));
-        case TypeKind::Vector:
-        case TypeKind::ErrorResult:
-            return self(self, types.element(part));
-        case TypeKind::Tuple:
-            return std::ranges::any_of(types.members(part),
-                                       [&](Type member) { return self(self, member); });
-        case TypeKind::Struct:
-            return std::ranges::any_of(types.fields(part),
-                                       [&](const Field& field) { return self(self, field.type); });
-        case TypeKind::Variant:
-        {
-            const auto cases = types.variantCases(part);
-            return !cases.empty() && self(self, cases[0].payload);
-        }
-        default:
-            return false;
-        }
-    };
-    if (findPointer(findPointer, type))
+        return add(NodeKind::Invalid, {});
+    }
+    if (!module.canBeZero(type))
     {
         return error(std::format("`{}` cannot start as zero, because it holds a pointer that must "
                                  "not be null",
@@ -261,8 +238,8 @@ Node NodeBuilder::caseOf(Type type, Name name, std::span<const Node> arguments)
         }
         if (parts.size() != arguments.size())
         {
-            return error(std::format("the case `{}` takes {} values, not {}", module.text(name),
-                                     parts.size(), arguments.size()));
+            return error(std::format("the case `{}` takes {}, not {}", module.text(name),
+                                     countOf(parts.size(), "value"), arguments.size()));
         }
         const Type payload = types.variantCases(type)[*position].payload;
         if (parts.empty())
@@ -317,6 +294,18 @@ Node NodeBuilder::make(Type type, std::span<const Node> values)
     return isInvalid(items) ? items : coerceList(items, type);
 }
 
+// The alignment that a pointer promises. Zero if it is not known.
+std::uint64_t NodeBuilder::alignmentOf(Type pointer) const
+{
+    const std::uint64_t written = types.pointerOptions(pointer).alignment;
+    if (written != 0)
+    {
+        return written;
+    }
+    const auto layout = module.typeLayouts.layout(types.element(pointer));
+    return layout ? layout->alignment : 0;
+}
+
 bool NodeBuilder::converts(Type from, Type to) const
 {
     if (!from.isValid() || !to.isValid() || from == to)
@@ -357,10 +346,8 @@ bool NodeBuilder::converts(Type from, Type to) const
     const PointerOptions wanted = types.pointerOptions(to);
     const Type element = types.element(to);
     const bool hasSameTarget = pointee == element || (isArray && types.element(pointee) == element);
-    // Zero stands for the natural alignment, which only fits itself.
-    const bool isAligned =
-        options.alignment == wanted.alignment ||
-        (options.alignment != 0 && options.alignment >= wanted.alignment && wanted.alignment != 0);
+    const bool isAligned = options.alignment == wanted.alignment ||
+                           (alignmentOf(to) != 0 && alignmentOf(from) >= alignmentOf(to));
     return hasSameTarget && isAligned && options.addressSpace == wanted.addressSpace &&
            (wanted.isNullable || !options.isNullable) && (wanted.isConst || !options.isConst);
 }
@@ -588,8 +575,8 @@ Node NodeBuilder::coerceList(Node node, Type type)
     {
         if (items.size() != count)
         {
-            return error(std::format("`{}` has {} {}, but {} values are given", nameOf(type), count,
-                                     word, items.size()));
+            return error(std::format("`{}` has {}, but this list has {}", nameOf(type),
+                                     countOf(count, word), items.size()));
         }
         for (std::size_t index = 0; index < count; ++index)
         {
@@ -613,10 +600,10 @@ Node NodeBuilder::coerceList(Node node, Type type)
         {
             break;
         }
-        return takeAll(types.count(type), "elements",
+        return takeAll(types.count(type), "element",
                        [&](std::size_t) { return types.element(type); });
     case TypeKind::Tuple:
-        return takeAll(types.members(type).size(), "members",
+        return takeAll(types.members(type).size(), "member",
                        [&](std::size_t index) { return types.members(type)[index]; });
     case TypeKind::Struct:
     case TypeKind::Union:
@@ -624,7 +611,7 @@ Node NodeBuilder::coerceList(Node node, Type type)
         const auto fields = types.fields(type);
         if (kind == TypeKind::Struct && !hasNames)
         {
-            return takeAll(fields.size(), "fields",
+            return takeAll(fields.size(), "field",
                            [&](std::size_t index) { return fields[index].type; });
         }
         if (kind == TypeKind::Union && (!hasNames || items.size() != 1))
@@ -740,6 +727,22 @@ Node NodeBuilder::settle(Node node)
             members.push(typeOf(item));
         }
         return coerceList(node, types.tuple(members));
+    }
+    case NodeKind::Select:
+    case NodeKind::Match:
+    {
+        // The first child decides between the others.
+        const SmallVector<Node, 8> alternatives(body.children(node).subspan(1));
+        const std::optional<Node> wrong = findMismatch(alternatives);
+        if (!wrong)
+        {
+            return errorAt(node, "the type of this value is not clear here");
+        }
+        const std::string other = nameOf(preferredType(alternatives));
+        return errorAt(*wrong, isUntyped(*wrong)
+                                   ? std::format("the other choice is `{}`", other)
+                                   : std::format("this is `{}`, but the other choice is `{}`",
+                                                 nameOf(typeOf(*wrong)), other));
     }
     default:
         return errorAt(node, "the type of this value is not clear here");

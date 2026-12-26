@@ -142,6 +142,9 @@ public:
     [[nodiscard]] Symbol find(std::string_view symbolName) const;
     [[nodiscard]] Type findType(std::string_view typeName) const;
 
+    // Whether zero is a value of the type. Pointers that cannot be null have no such value.
+    [[nodiscard]] bool canBeZero(Type type) const;
+
     [[nodiscard]] std::size_t symbolCount() const { return entries.size(); }
 
     [[nodiscard]] const SymbolInfo& info(Symbol symbol) const

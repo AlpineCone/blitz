@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <format>
+#include <string>
 #include <utility>
 
 namespace blitz::hil
@@ -204,7 +205,7 @@ public:
           states(owner.symbolCount())
     {}
 
-    bool run()
+    bool run(std::uint64_t stepLimit)
     {
         for (std::size_t index = 0; index < module.symbolCount(); ++index)
         {
@@ -229,13 +230,13 @@ public:
         {
             return false;
         }
-        lil::Interpreter interpreter(*lowering.result, {.stepLimit = 100'000'000});
+        lil::Interpreter interpreter(*lowering.result, {.stepLimit = stepLimit});
         for (std::size_t index = 0; index < order.size(); ++index)
         {
             const lil::Outcome outcome = interpreter.call(initializers[index], {});
             if (outcome.kind != lil::OutcomeKind::Returned)
             {
-                report(order[index], outcome.message);
+                report(order[index], describe(outcome));
                 return false;
             }
         }
@@ -249,6 +250,34 @@ private:
         Open,
         Done
     };
+
+    static std::string describe(const lil::Outcome& outcome)
+    {
+        switch (outcome.kind)
+        {
+        case lil::OutcomeKind::LimitReached:
+            return "it takes too long or needs too much memory";
+        case lil::OutcomeKind::Trapped:
+            break;
+        default:
+            return outcome.message;
+        }
+        switch (outcome.reason)
+        {
+        case lil::TrapReason::Overflow:
+            return "a calculation overflows";
+        case lil::TrapReason::DivideByZero:
+            return "it divides by zero";
+        case lil::TrapReason::Conversion:
+            return "a value does not fit into its new type";
+        case lil::TrapReason::Bounds:
+            return "it uses an element that does not exist";
+        case lil::TrapReason::Null:
+            return "it uses a null pointer";
+        default:
+            return "it stops with `@trap`";
+        }
+    }
 
     void report(Symbol global, std::string_view reason)
     {
@@ -359,8 +388,8 @@ private:
 
 } // namespace
 
-std::optional<std::vector<InitialValue>> computeInitialValues(const Module& module,
-                                                              Diagnostics& sink)
+std::optional<std::vector<InitialValue>>
+computeInitialValues(const Module& module, std::uint64_t stepLimit, Diagnostics& sink)
 {
     std::vector<InitialValue> values(module.symbolCount());
     std::vector<bool> pending(module.symbolCount());
@@ -381,7 +410,7 @@ std::optional<std::vector<InitialValue>> computeInitialValues(const Module& modu
         }
         std::ranges::sort(values[index].addresses, {}, &InitialAddress::offset);
     }
-    if (needsCode && !Evaluator(module, values, pending, sink).run())
+    if (needsCode && !Evaluator(module, values, pending, sink).run(stepLimit))
     {
         return std::nullopt;
     }

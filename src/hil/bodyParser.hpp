@@ -4,6 +4,7 @@
 #include "hil/tokenCursor.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -63,6 +64,21 @@ private:
     Node syntaxError(std::string_view wanted);
     Node errorHere(std::string message);
 
+    // Counts how deep the code is nested, as long as the object lives.
+    class Nesting
+    {
+    public:
+        explicit Nesting(BodyParser& owner);
+
+        ~Nesting() { --parser.depth; }
+
+        Nesting(const Nesting&) = delete;
+        Nesting& operator=(const Nesting&) = delete;
+
+    private:
+        BodyParser& parser;
+    };
+
     void locate() { builder.setLocation(cursor.currentLocation()); }
 
     [[nodiscard]] bool isAtType(std::size_t distance = 0) const;
@@ -115,6 +131,7 @@ private:
     NodeBuilder builder;
     SmallVector<VisibleName, 16> names;
     SmallVector<VisibleLoop, 4> loops;
+    std::uint32_t depth = 0;
 };
 
 } // namespace blitz::hil

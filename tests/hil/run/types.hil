@@ -1,0 +1,227 @@
+// Values that consist of several parts.
+
+struct Point { i32 x; i32 y; }
+struct Line { Point from; Point to; }
+struct Large { [6]u64 values; i32 count; }
+packed struct Header { u4 version; u4 length; u16 size; u1 flag; u7 rest; i12 offset; bool isLast; f32 scale; }
+reorder struct Entry { u8 kind; u64 value; u8 flags; }
+align(64) struct Counter { align(16) u64 value; u8 tail; }
+union Bits { u32 whole; [4]u8 bytes; f32 number; }
+variant Shape { f32 circle; (i32, i32) rectangle; void empty; Large large; }
+struct Empty { }
+
+@noinline i32 id(i32 x) { return x; }
+
+// => i32 34
+export i32 fields() {
+    Point p = {3, 4};
+    Point q = p;
+    q.x = 30;
+    p = Point{.y = q.y};
+    return q.x + p.x + p.y;
+}
+
+// => i32 1234
+export i32 nested() {
+    Line line = {{1, 2}, {.x = 3, .y = 4}};
+    Line copy = line;
+    line.from.x = 9;
+    return copy.from.x * 1000 + copy.from.y * 100 + copy.to.x * 10 + copy.to.y;
+}
+
+// => i32 1
+export i32 packedFields() {
+    Header header = {.version = 9, .length = 5, .size = 0xabcd, .offset = -3, .scale = 1.5};
+    header.size += 1;
+    header.flag = 1;
+    header.rest = 100;
+    header.isLast = true;
+    header.length = header.version - 2;
+    return @sizeOf(Header) == 10 && header.version == 9 && header.length == 7 && header.size == 0xabce &&
+            header.flag == 1 && header.rest == 100 && header.offset == -3 && header.isLast &&
+            header.scale == 1.5 ? 1 : 0;
+}
+
+// => i32 1
+export i32 packedBytes() {
+    Header header = {.version = 9, .length = 5, .size = 0xabcd};
+    *[10]u8 bytes = @pointerCast(*[10]u8, &header);
+    return bytes[0] == 0x59 && bytes[1] == 0xcd && bytes[2] == 0xab && bytes[3] == 0 ? 1 : 0;
+}
+
+// => i32 1
+export i32 layouts() {
+    return @sizeOf(Entry) == 16 && @offsetOf(Entry, value) == 0 && @sizeOf(Counter) == 64 &&
+            @alignOf(Counter) == 64 && @offsetOf(Counter, tail) == 8 && @sizeOf(Empty) == 0 ? 1 : 0;
+}
+
+// => i32 1
+export i32 unions() {
+    Bits bits = {.whole = 0x3f80_0000};
+    bool a = bits.number == 1 && bits.bytes[3] == 0x3f;
+    bits.bytes[0] = 1;
+    return a && bits.whole == 0x3f80_0001 ? 1 : 0;
+}
+
+i32 area(Shape shape) {
+    return match (shape) {
+        circle(radius) => (radius * radius * 3) as i32;
+        rectangle(width, height) => width * height;
+        large(content) => content.count;
+        empty => 0;
+    };
+}
+
+// => i32 1290700
+export i32 variants() {
+    Shape a = .circle(2);
+    Shape b = .rectangle(id(3), 3);
+    Shape c = Shape.empty;
+    Shape d = .large({.values = {}, .count = 7});
+    return area(a) * 100000 + area(b) * 10000 + area(c) + area(d) * 100;
+}
+
+// => i32 1
+export i32 testsCases() {
+    Shape shape = .rectangle(5, 6);
+    if (shape is circle(radius)) { return 0; }
+    if (!(shape is rectangle) || shape is empty) { return 0; }
+    if (shape is rectangle(w, h) && w < h) {
+        shape = .circle(w as f32);
+        // The copy does not change with the variant.
+        return w == 5 && h == 6 && shape is circle ? 1 : 0;
+    }
+    return 0;
+}
+
+i32 firstLarge(Shape shape) {
+    match (shape) {
+        large(content) => return content.values[1] as i32 + content.count;
+        else => { }
+    }
+    return -1;
+}
+
+// => i32 25
+export i32 matchStatement() {
+    return firstLarge(.large({.values = {1, 20, 3, 4, 5, 6}, .count = 6})) + firstLarge(.empty);
+}
+
+// => i32 61
+export i32 arrays() {
+    [4]i32 values = {1, 2, 3, 4};
+    [2][3]u8 grid = {{1, 2, 3}, {4, 5, 6}};
+    values[id(2)] = 10;
+    i32 sum = 0;
+    for (i32 v in values) { sum += v; }
+    for ([3]u8 row, usize i in grid) {
+        for (u8 v in row) { sum += v as i32 * (i as i32 + 1); }
+    }
+    return sum + (values.len as i32) + 1 + grid[1][id(0)] as i32 - 1;
+}
+
+// => trap bounds
+export i32 readsOutside() {
+    [4]i32 values = {1, 2, 3, 4};
+    return values[id(4)];
+}
+
+// => trap bounds
+export i32 readsBefore() {
+    [4]i32 values = {1, 2, 3, 4};
+    return values[id(-1)];
+}
+
+// => i32 3
+export i32 uncheckedRead() {
+    [4]i32 values = {1, 2, 3, 4};
+    @unchecked(values[id(1)]) = 0;
+    return @unchecked(values[id(2)] + values[id(1)]);
+}
+
+i32 sum([]const i32 values) {
+    i32 result = 0;
+    for (i32 v in values) { result += v; }
+    return result;
+}
+
+// => i32 1
+export i32 slices() {
+    [6]i32 values = {1, 2, 3, 4, 5, 6};
+    []i32 all = &values;
+    []i32 middle = values[1..5];
+    middle[0] = 20;
+    []i32 inner = middle[id(1)..];
+    *i32 plain = &values[3];
+    return all.len == 6 && middle.len == 4 && inner.len == 3 && sum(all) == 39 &&
+            sum(middle[..2]) == 23 && sum(inner) == 12 && sum(plain[0..2]) == 9 &&
+            sum(values[..]) == 39 && sum(all[6..]) == 0 && inner.ptr == &values[2] ? 1 : 0;
+}
+
+// => trap bounds
+export i32 slicesTooFar() {
+    [6]i32 values = {1, 2, 3, 4, 5, 6};
+    return sum(values[2..id(7) as usize]);
+}
+
+// => trap bounds
+export i32 slicesBackwards() {
+    [6]i32 values = {1, 2, 3, 4, 5, 6};
+    return sum(values[id(3)..id(2)]);
+}
+
+(i32, bool, u8) triple(i32 x) { return {x * 2, x > 3, 7}; }
+
+// => i32 87
+export i32 tuples() {
+    (i32 doubled, bool isBig, u8 rest) = triple(id(40));
+    (i32, (u8, i32)) deep = {1, {2, 3}};
+    deep.1.0 += rest;
+    return isBig ? doubled + (deep.1.0 as i32) + deep.1.1 - deep.0 - 4 : 0;
+}
+
+// => i32 6
+export i32 largeValues() {
+    Large first = {.values = {1, 2, 3, 4, 5, 6}, .count = 2};
+    Large second = id(1) == 1 ? first : Large{};
+    first.values[3] = 0;
+    first = second;
+    return (first.values[3] as i32) + first.count;
+}
+
+// => i32 0
+export i32 emptyStruct() {
+    Empty nothing = {};
+    Empty copy = nothing;
+    [0]i32 none = {};
+    return sum(none[..]);
+}
+
+// => i32 104
+export i32 texts() {
+    *const [5]u8 text = "hello";
+    *const u8 start = text;
+    return (text[0] as i32) + (start[5] as i32) + ("\x00\n"[0] as i32);
+}
+
+struct Node { i32 value; ?*Node next; }
+
+// => i32 6
+export i32 linkedList() {
+    Node third = {3, null};
+    Node second = {2, &third};
+    Node first = {1, &second};
+    ?*Node current = &first;
+    i32 total = 0;
+    while (current is *Node node) {
+        total += node.value;
+        current = node.next;
+    }
+    return total;
+}
+
+// => trap null
+export i32 assumesPointer() {
+    ?*i32 nothing = null;
+    return (nothing as *i32).*;
+}

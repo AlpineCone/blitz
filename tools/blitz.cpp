@@ -4,7 +4,6 @@
 #include "blitz/hil/lower.hpp"
 #include "blitz/hil/text.hpp"
 #include "blitz/hil/verifier.hpp"
-#include "blitz/hil/text.hpp"
 #include "blitz/lil/interpreter.hpp"
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"

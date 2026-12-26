@@ -1,4 +1,8 @@
-add_library(blitzTestSupport STATIC support/test.cpp)
+add_library(blitzTestSupport STATIC
+    support/damage.cpp
+    support/expectations.cpp
+    support/test.cpp
+)
 target_include_directories(blitzTestSupport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(blitzTestSupport PUBLIC blitz::blitz PRIVATE blitzOptions)
 
@@ -26,6 +30,10 @@ blitzAddTest(lilRandomTests lil/randomTests.cpp)
 blitzAddTest(lilDamageTests lil/damageTests.cpp)
 target_compile_definitions(lilDamageTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(lilTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+blitzAddTest(hilTests hil/programTests.cpp native/nativeProgram.cpp)
+target_compile_definitions(hilTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+blitzAddTest(hilDamageTests hil/damageTests.cpp)
+target_compile_definitions(hilDamageTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
 blitzAddTest(wideIntTests base/wideIntTests.cpp)
 blitzAddTest(floatTests base/floatValueTests.cpp)
 blitzAddTest(floatTextTests base/floatTextTests.cpp)

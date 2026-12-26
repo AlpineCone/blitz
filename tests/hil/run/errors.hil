@@ -1,0 +1,96 @@
+// Results that may be errors.
+
+error ParseError { Empty, BadDigit, TooLarge }
+error Other { Failed }
+struct Large { [5]u64 values; }
+
+u32 closed = 0;
+void close() { closed += 1; }
+
+ParseError!u32 parseNumber([]const u8 input) {
+    if (input.len == 0) { return ParseError.Empty; }
+    u32 value = 0;
+    for (u8 c in input) {
+        if (c < '0' || c > '9') { return .BadDigit; }
+        (u32 next, bool overflowed) = @overflowing(value * 10 + (c - '0') as u32);
+        if (overflowed) { return ParseError.TooLarge; }
+        value = next;
+    }
+    return value;
+}
+
+ParseError!u32 sum([]const u8 a, []const u8 b) {
+    defer close();
+    return try parseNumber(a) + try parseNumber(b);
+}
+
+i32 code([]const u8 a, []const u8 b) {
+    u32 value = sum(a, b) catch ParseError e {
+        switch (e) {
+        case .Empty: return -1;
+        case .BadDigit: return -2;
+        case .TooLarge: return -3;
+        }
+    };
+    return value as i32;
+}
+
+// => i32 1
+export i32 parses() {
+    return code("12", "30") == 42 && code("", "1") == -1 && code("1", "2x") == -2 &&
+            code("1", "4294967296") == -3 && code("4294967295", "1") == 0 && closed == 5 ? 1 : 0;
+}
+
+// => i32 9
+export i32 fallback() {
+    return (parseNumber("x") catch 4 as i32 as u32) as i32 + (parseNumber("5") catch 0) as i32;
+}
+
+ParseError!void needs([]const u8 text) {
+    u32 value = try parseNumber(text);
+    if (value == 0) { return .Empty; }
+}
+
+// => i32 11
+export i32 withoutValue() {
+    i32 result = 0;
+    needs("1") catch return -1;
+    needs("0") catch ParseError e { result += e == .Empty ? 1 : 100; };
+    needs("") catch { result += 10; };
+    return result;
+}
+
+ParseError!Large large([]const u8 text) {
+    u32 value = try parseNumber(text);
+    return Large{.values = {value as u64, 2, 3, 4, 5}};
+}
+
+ParseError!Large twice([]const u8 text) {
+    Large first = try large(text);
+    first.values[1] *= 2;
+    return first;
+}
+
+// => i32 33
+export i32 largeValues() {
+    Large a = twice("7") catch return -1;
+    Large b = twice("y") catch Large{.values = {20, 0, 0, 0, 1}};
+    Large c = twice("y") catch ParseError e a;
+    return (a.values[0] + a.values[1] + b.values[0] + b.values[4] + c.values[4] - 4) as i32;
+}
+
+Other!bool other(bool fails) { return fails ? Other.Failed : true; }
+
+// => i32 6
+export i32 loops() {
+    i32 count = 0;
+    for (i32 i in 0..5) {
+        bool good = other(i == 2) catch continue;
+        count += good ? 1 : 0;
+    }
+    for (i32 i in 0..5) {
+        other(i == 2) catch break;
+        count += 1;
+    }
+    return count;
+}

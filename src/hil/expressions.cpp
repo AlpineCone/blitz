@@ -1,6 +1,7 @@
 #include "blitz/hil/nodeBuilder.hpp"
 #include "hil/constantInteger.hpp"
 #include "hil/signs.hpp"
+#include "types/names.hpp"
 
 #include <algorithm>
 #include <format>
@@ -114,8 +115,12 @@ std::uint64_t NodeBuilder::alignmentOf(Node place) const
         const Node base = body.child(place, 0);
         const auto offsets = module.typeLayouts.partOffsets(typeOf(base));
         const std::uint64_t bits = offsets ? (*offsets)[data(place).number] : 1;
-        // Zero for fields that start inside of a byte.
-        return bits % 8 != 0 ? 0 : std::gcd(alignmentOf(base), bits / 8);
+        const TypeKind kind = typeKind(base);
+        const bool isPacked = (kind == TypeKind::Struct || kind == TypeKind::Union) &&
+                              types.recordOptions(typeOf(base)).order == FieldOrder::Packed;
+        const auto size = isPacked ? module.typeLayouts.packedBits(typeOf(place)) : 8;
+        // Zero for fields that share a byte with others.
+        return bits % 8 != 0 || !size || *size % 8 != 0 ? 0 : std::gcd(alignmentOf(base), bits / 8);
     }
     case NodeKind::Element:
     {
@@ -469,10 +474,16 @@ Node NodeBuilder::convert(Conversion conversion, Type type, Node operand)
     {
         return isUntyped(operand) ? castLiteral(type, operand) : checkCast(type, operand);
     }
-    operand = settle(operand);
+    operand = conversion == Conversion::FromAddress
+                  ? coerce(operand, types.pointerInt(Signedness::Unsigned))
+                  : settle(operand);
     if (isInvalid(operand))
     {
         return operand;
+    }
+    if (conversion == Conversion::ToAddress)
+    {
+        type = types.pointerInt(Signedness::Unsigned);
     }
     const Type from = typeOf(operand);
     const TypeKind source = types.kind(from);
@@ -546,17 +557,11 @@ Node NodeBuilder::convert(Conversion conversion, Type type, Node operand)
         {
             return error("`@toAddress` needs a pointer");
         }
-        type = types.pointerInt(Signedness::Unsigned);
         break;
     case Conversion::FromAddress:
         if (target != TypeKind::Pointer)
         {
             return error("`@fromAddress` makes a pointer");
-        }
-        operand = coerce(operand, types.pointerInt(Signedness::Unsigned));
-        if (isInvalid(operand))
-        {
-            return operand;
         }
         break;
     default:
@@ -608,7 +613,7 @@ Node NodeBuilder::addressOf(Node place)
     const std::uint64_t natural = module.typeLayouts.layout(type)->alignment;
     if (alignment == 0)
     {
-        return errorAt(place, "this field does not start at a full byte");
+        return errorAt(place, "this field has no address, because it shares a byte with others");
     }
     markAddressTaken(place);
     const PointerOptions options = {
@@ -855,9 +860,8 @@ Node NodeBuilder::call(Node function, std::span<const Node> arguments)
         const std::string target = kindOf(function) == NodeKind::Function
                                        ? std::format("`{}`", module.name(body.symbol(function)))
                                        : std::string("this function");
-        return error(std::format("{} takes {}{} argument{}, not {}", target,
-                                 isVariadic ? "at least " : "", parameters.size(),
-                                 parameters.size() == 1 ? "" : "s", arguments.size()));
+        return error(std::format("{} takes {}{}, not {}", target, isVariadic ? "at least " : "",
+                                 countOf(parameters.size(), "argument"), arguments.size()));
     }
     SmallVector<Node, 8> children;
     children.push(function);
@@ -901,38 +905,57 @@ Node NodeBuilder::call(Node function, std::span<const Node> arguments)
 
 std::optional<Type> NodeBuilder::commonType(std::span<const Node> alternatives)
 {
-    // Prefers the type that the others convert to.
-    Type result = {};
-    Node first = {};
-    for (const Node item : alternatives)
+    if (std::ranges::any_of(alternatives, [&](Node item) { return isInvalid(item); }))
     {
-        if (isInvalid(item))
-        {
-            return std::nullopt;
-        }
-        if (isUntyped(item) || isNever(item))
-        {
-            continue;
-        }
-        const Type type = typeOf(item);
-        if (!result.isValid() || converts(result, type))
-        {
-            result = type;
-            first = item;
-        }
-        else if (!converts(type, result))
-        {
-            errorAt(item, std::format("this is `{}`, but the other choice is `{}`", nameOf(type),
-                                      nameOf(result)));
-            return std::nullopt;
-        }
+        return std::nullopt;
     }
-    if (!result.isValid() &&
-        std::ranges::all_of(alternatives, [&](Node item) { return isNever(item); }))
+    if (std::ranges::all_of(alternatives, [&](Node item) { return isNever(item); }))
     {
         return types.neverType();
     }
+    return findMismatch(alternatives) ? Type() : preferredType(alternatives);
+}
+
+// The type of the alternatives that the others convert to, if there is one.
+Type NodeBuilder::preferredType(std::span<const Node> alternatives) const
+{
+    Type result = {};
+    for (const Node item : alternatives)
+    {
+        if (!isUntyped(item) && !isNever(item) &&
+            (!result.isValid() || converts(result, typeOf(item))))
+        {
+            result = typeOf(item);
+        }
+    }
     return result;
+}
+
+// Finds an alternative that does not fit to the others, unless something around them tells the
+// type. An example is `good ? 5 : Problem.Bad`, which can be the result of a function.
+std::optional<Node> NodeBuilder::findMismatch(std::span<const Node> alternatives) const
+{
+    const Type type = preferredType(alternatives);
+    if (!type.isValid())
+    {
+        return std::nullopt;
+    }
+    const auto fits = [&](Node item)
+    {
+        if (isNever(item))
+        {
+            return true;
+        }
+        const NodeKind kind =
+            kindOf(item) == NodeKind::MatchCase ? kindOf(body.children(item).back()) : kindOf(item);
+        return !isUntyped(item)                         ? converts(typeOf(item), type)
+               : types.kind(type) == TypeKind::ErrorSet ? kind == NodeKind::CaseName
+               : types.kind(type) == TypeKind::Pointer
+                   ? types.pointerOptions(type).isNullable || kind != NodeKind::Null
+                   : true;
+    };
+    const auto wrong = std::ranges::find_if_not(alternatives, fits);
+    return wrong != alternatives.end() ? std::optional(*wrong) : std::nullopt;
 }
 
 Node NodeBuilder::select(Node chosen, Node whenTrue, Node whenFalse)

@@ -4,14 +4,13 @@
 #include "blitz/lil/text.hpp"
 #include "blitz/lil/verifier.hpp"
 #include "native/nativeProgram.hpp"
+#include "support/expectations.hpp"
 #include "support/test.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -31,14 +30,6 @@ std::unique_ptr<Module> load(const std::string& text, Diagnostics& diagnostics)
     std::unique_ptr<Module> module =
         parse(sources, file, diagnostics, *Target::parse("x86_64-linux-gnu"));
     return module != nullptr && verify(*module, diagnostics) ? std::move(module) : nullptr;
-}
-
-std::string readFile(const std::filesystem::path& path)
-{
-    std::ifstream stream(path, std::ios::binary);
-    std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-    std::erase(text, '\r');
-    return text;
 }
 
 // The first name with an `@` in a text, without the `@`.
@@ -176,14 +167,8 @@ void compare(Test& test, const Module& module, std::string_view name)
 const TestCase Programs("Native: programs do the same as in the interpreter", [](Test& test)
 {
     std::string unsupported;
-    std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(
-             std::filesystem::path(BLITZ_TEST_FOLDER) / "lil" / "run"))
-    {
-        paths.push_back(entry.path());
-    }
-    std::ranges::sort(paths);
-    for (const std::filesystem::path& path : paths)
+    for (const std::filesystem::path& path :
+         filesIn(std::filesystem::path(BLITZ_TEST_FOLDER) / "lil" / "run"))
     {
         const std::string text = readFile(path);
         Selection selection = selectSupported(test, text);

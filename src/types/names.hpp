@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -11,5 +12,8 @@ namespace blitz
 
 // The name as written in HIL: in backquotes if it could be read as something else.
 [[nodiscard]] std::string quoteName(std::string_view name);
+
+// Such as `1 value` or `2 values`.
+[[nodiscard]] std::string countOf(std::uint64_t count, std::string_view thing);
 
 } // namespace blitz

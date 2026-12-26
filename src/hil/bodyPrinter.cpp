@@ -384,7 +384,11 @@ void BodyPrinter::printCatch(Node node)
         write(declare(body.local(children[2])));
         write(" ");
     }
-    printValue(children[1], 0, Context::Typed);
+    // An opening brace would start a block here.
+    const NodeKind handler = body.kind(children[1]);
+    printValue(children[1], 0,
+               handler == NodeKind::Make || handler == NodeKind::Zero ? Context::Unknown
+                                                                      : Context::Typed);
 }
 
 void BodyPrinter::printBuiltin(Node node)

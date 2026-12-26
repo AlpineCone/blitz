@@ -1,6 +1,7 @@
 #include "blitz/hil/builtins.hpp"
 #include "hil/bodyParser.hpp"
 #include "hil/signs.hpp"
+#include "types/names.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -20,6 +21,11 @@ Node BodyParser::readExpression()
 
 Node BodyParser::readChoice()
 {
+    const Nesting nesting(*this);
+    if (cursor.hasFailed())
+    {
+        return builder.invalid();
+    }
     const std::size_t mark = names.size();
     Node result = readBinary(strength::Or);
     if (cursor.isAtSign("?"))
@@ -143,8 +149,8 @@ bool BodyParser::readParts(Type variant, std::optional<std::uint64_t> position,
     // Without a list, the values are not used.
     if (hasList && types.size() != words.size())
     {
-        return cursor.fail(
-            place, std::format("this case has {} values, not {}", types.size(), words.size()));
+        return cursor.fail(place, std::format("this case has {}, not {}",
+                                              countOf(types.size(), "value"), words.size()));
     }
     for (std::size_t index = 0; index < types.size(); ++index)
     {
@@ -218,6 +224,11 @@ Node BodyParser::readCast()
 
 Node BodyParser::readUnary()
 {
+    const Nesting nesting(*this);
+    if (cursor.hasFailed())
+    {
+        return builder.invalid();
+    }
     const SourceLocation place = cursor.currentLocation();
     const auto operand = [&]
     {

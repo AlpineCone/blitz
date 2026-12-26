@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 
 namespace blitz
 {
@@ -44,6 +45,11 @@ std::string quoteName(std::string_view name)
                (character >= '0' && character <= '9');
     });
     return isPlain ? std::string(name) : "`" + std::string(name) + "`";
+}
+
+std::string countOf(std::uint64_t count, std::string_view thing)
+{
+    return std::format("{} {}{}", count, thing, count == 1 ? "" : "s");
 }
 
 } // namespace blitz

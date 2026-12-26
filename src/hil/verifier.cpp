@@ -436,6 +436,29 @@ private:
     Node allowedFallthrough = {};
 };
 
+// The code that follows visits the nodes with recursion, which needs some space on the stack for
+// each level.
+bool isShallow(const Body& body, Diagnostics& diagnostics)
+{
+    constexpr std::uint32_t Limit = 2000;
+    std::vector<std::uint32_t> depths(body.nodeCount());
+    for (std::size_t index = 0; index < depths.size(); ++index)
+    {
+        const Node node(index);
+        for (const Node child : body.children(node))
+        {
+            // Every node is newer than its children.
+            depths[index] = std::max(depths[index], depths[child.index()] + 1);
+        }
+        if (depths[index] > Limit)
+        {
+            diagnostics.error(body.location(node), "this code is nested too deeply");
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool verify(const Module& module, Diagnostics& diagnostics)
@@ -447,6 +470,18 @@ bool verify(const Module& module, Diagnostics& diagnostics)
         const Function* function = module.function(symbol);
         const Body& body = function != nullptr ? function->body : module.global(symbol)->body;
         if (!body.root.isValid())
+        {
+            if (function == nullptr && !module.info(symbol).isExtern &&
+                !module.canBeZero(module.global(symbol)->type))
+            {
+                diagnostics.error(module.info(symbol).location,
+                                  std::format("`{}` needs an initial value, because it holds a "
+                                              "pointer that must not be null",
+                                              module.name(symbol)));
+            }
+            continue;
+        }
+        if (!isShallow(body, diagnostics))
         {
             continue;
         }

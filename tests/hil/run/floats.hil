@@ -1,0 +1,71 @@
+// Floating-point numbers.
+
+@noinline f64 id(f64 x) { return x; }
+@noinline f32 small(f32 x) { return x; }
+
+const f64 infinity = 1.0 / zero;
+const f64 zero = 0;
+
+// => i32 1
+export i32 arithmetic() {
+    f64 x = id(7.5);
+    return x + 0.25 == 7.75 && x - 8 == -0.5 && x * 2 == 15 && x / 2.5 == 3 && x % 2 == 1.5 &&
+            -x == -7.5 ? 1 : 0;
+}
+
+// => i32 1
+export i32 comparisons() {
+    f64 nan = id(infinity) - infinity;
+    return nan != nan && !(nan == nan) && !(nan < 1) && !(nan >= 1) && @isNan(nan) && !@isNan(id(1)) &&
+            id(1) < 2 && id(2) >= 2 && infinity > 1e300 ? 1 : 0;
+}
+
+// => i32 1
+export i32 operations() {
+    f64 nan = @bitCast(f64, 0x7ff8_0000_0000_0000 as u64);
+    bool a = @sqrt(id(2.25)) == 1.5 && @abs(id(-3)) == 3 && @copySign(id(2), -1) == -2;
+    bool b = @min(id(1), nan) == 1 && @max(nan, id(1)) == 1 && @max(id(1), 2) == 2;
+    bool c = @floor(id(-1.5)) == -2 && @ceil(id(-1.5)) == -1 && @truncateFraction(id(-1.5)) == -1;
+    bool d = @round(id(2.5)) == 2 && @round(id(3.5)) == 4;
+    return a && b && c && d ? 1 : 0;
+}
+
+// => i32 1
+export i32 conversions() {
+    f32 third = id(1) as f32 / 3;
+    bool a = third as f64 != id(1) / 3 && (id(-2.9) as i32) == -2 && (id(3.9) as u8) == 3;
+    bool b = (small(16777216) as i64 + 1) as f32 == 16777216 && (-7 as i32) as f64 == -7;
+    bool c = (0xffff_ffff_ffff_ffff as u64) as f64 == 18446744073709551616.0;
+    return a && b && c ? 1 : 0;
+}
+
+// => trap conversion
+export u8 tooLarge() { return id(256) as u8; }
+
+// => trap conversion
+export u32 negative() { return id(-1) as u32; }
+
+// => trap conversion
+export i64 notANumber() { return (id(infinity) - infinity) as i64; }
+
+// Each literal is rounded once, straight to its type.
+// => i32 1
+export i32 literals() {
+    f32 x = 0.1;
+    f64 y = 0.1;
+    f32 tricky = 1.00000005960464477540;
+    return @bitCast(u32, x) == 0x3dcccccd && @bitCast(u64, y) == 0x3fb999999999999a &&
+            @bitCast(u32, tricky) == 0x3f800001 && 0x1.8p1 == y - y + 3 && 2.5e-3 * id(1000) == 2.5 ? 1 : 0;
+}
+
+f32 average([]const f32 values) {
+    f32 sum = 0;
+    for (f32 v in values) { sum += v; }
+    return sum / values.len as f32;
+}
+
+// => i32 1
+export i32 loops() {
+    [4]f32 values = {1, 2, 3, 4.5};
+    return average(&values) == 2.625 ? 1 : 0;
+}

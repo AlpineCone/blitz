@@ -176,10 +176,11 @@ lil::Symbol ModuleLowering::addInitializer(Symbol symbol)
     return function.symbol();
 }
 
-std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostics)
+std::unique_ptr<lil::Module> lower(const Module& module, Diagnostics& diagnostics,
+                                   const LowerOptions& options)
 {
     const std::size_t errors = diagnostics.errorCount();
-    const auto values = computeInitialValues(module, diagnostics);
+    const auto values = computeInitialValues(module, options.stepLimit, diagnostics);
     if (!values)
     {
         return nullptr;

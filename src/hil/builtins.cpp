@@ -1,6 +1,7 @@
 #include "blitz/hil/builtins.hpp"
 
 #include "blitz/hil/nodeBuilder.hpp"
+#include "types/names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -118,8 +119,7 @@ Node NodeBuilder::builtin(BuiltinKind kind, std::span<const Node> given,
     }
     if (given.size() != info.operandCount || orders.size() != info.orderCount)
     {
-        return error(std::format("`@{}` takes {} value{}{}", info.name, info.operandCount,
-                                 info.operandCount == 1 ? "" : "s",
+        return error(std::format("`@{}` takes {}{}", info.name, countOf(info.operandCount, "value"),
                                  info.orderCount == 0   ? ""
                                  : info.orderCount == 1 ? " and a memory order"
                                                         : " and two memory orders"));

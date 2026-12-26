@@ -24,6 +24,17 @@ Node BodyParser::errorHere(std::string message)
     return builder.invalid();
 }
 
+BodyParser::Nesting::Nesting(BodyParser& owner) : parser(owner)
+{
+    // Each level needs some space on the stack.
+    constexpr std::uint32_t Limit = 1000;
+    ++parser.depth;
+    if (parser.depth > Limit)
+    {
+        parser.cursor.fail(parser.cursor.currentLocation(), "this code is nested too deeply");
+    }
+}
+
 Local BodyParser::findLocal(Name name) const
 {
     for (std::size_t index = names.size(); index != 0; --index)
@@ -44,8 +55,7 @@ std::optional<Local> BodyParser::declare(std::string_view name, Type type, bool 
         return std::nullopt;
     }
     const Name handle = module.names.intern(name);
-    if (findLocal(handle).isValid() || declarations.findType(name).isValid() ||
-        module.find(name).isValid())
+    if (findLocal(handle).isValid() || declarations.findType(name).isValid())
     {
         cursor.fail(location, std::format("something else has the name `{}` here", name));
         return std::nullopt;
@@ -63,8 +73,7 @@ Local BodyParser::addParameter(std::string_view name, Type type, SourceLocation 
     const Local local = builder.addLocal(handle, type, false, true);
     if (handle.isValid())
     {
-        if (findLocal(handle).isValid() || declarations.findType(name).isValid() ||
-            module.find(name).isValid())
+        if (findLocal(handle).isValid() || declarations.findType(name).isValid())
         {
             cursor.fail(location, std::format("something else has the name `{}` here", name));
         }

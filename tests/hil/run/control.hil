@@ -1,0 +1,212 @@
+// Statements that decide what runs.
+
+enum Color { red, green = 5, blue }
+
+i32 trace = 0;
+
+@noinline i32 id(i32 x) { return x; }
+void note(i32 digit) { trace = trace * 10 + digit; }
+bool noteAnd(i32 digit, bool result) { note(digit); return result; }
+
+// => i32 21
+export i32 branches() {
+    i32 result = 0;
+    for (i32 i = 0; i < 6; i += 1) {
+        if (i == 0) { result += 1; }
+        else if (i < 3) result += 2;
+        else { result += i + 1; if (i == 5) { result -= 1; } }
+        if (i == 4) { result += 2; }
+    }
+    return result;
+}
+
+// => i32 123
+export i32 shortCircuits() {
+    trace = 0;
+    bool a = noteAnd(1, false) && noteAnd(9, true);
+    bool b = noteAnd(2, true) || noteAnd(9, true);
+    if (!(noteAnd(3, false) && noteAnd(9, true)) && b && !a) { return trace; }
+    return -1;
+}
+
+// => i32 1
+export i32 defersRunBackwards() {
+    trace = 0;
+    {
+        defer note(3);
+        defer { note(2); }
+        note(1);
+    }
+    for (i32 i in 0..3) {
+        defer note(4);
+        if (i == 0) { continue; }
+        if (i == 1) { defer note(5); break; }
+    }
+    return trace == 123454 + 0 ? trace - 123453 : trace;
+}
+
+i32 leaves(i32 x) {
+    defer note(1);
+    if (x == 0) { return trace; }
+    defer note(2);
+    return trace + 5;
+}
+
+// The result is ready before the deferred statements run.
+// => i32 121
+export i32 defersAfterResult() {
+    trace = 0;
+    i32 first = leaves(0);
+    i32 second = leaves(1);
+    return first == 0 && second == 6 ? trace : -1;
+}
+
+// => i32 40
+export i32 outerLoops() {
+    i32 found = 0;
+    outer: for (i32 i in 0..10) {
+        for (i32 k in 0..10) {
+            if (k == 3) { continue outer; }
+            if (i * k == 8) { found = i * 10 + k - 2; break outer; }
+        }
+    }
+    return found;
+}
+
+i32 pick(i32 x) {
+    switch (x) {
+    case 0: return 1;
+    case 1, 2: return 2;
+    case 3..6, -5:
+        if (x == 3) { fall(); }
+        fallthrough;
+    case 7: return 3;
+    case 100..200: return 4;
+    case -100..-50: return 5;
+    else: return 6;
+    }
+}
+
+void fall() { trace += 1; }
+
+// => i32 1234563346
+export i32 switches() {
+    i32 all = 0;
+    for (i32 x in 0..2) { all = all * 10 + pick(x); }
+    all = all * 10 + pick(id(6));
+    all = all * 10 + pick(150);
+    all = all * 10 + pick(-50);
+    all = all * 10 + pick(-49);
+    all = all * 10 + pick(-5);
+    all = all * 10 + pick(7);
+    all = all * 10 + pick(200);
+    return all * 10 + pick(201);
+}
+
+i32 worth(Color color) {
+    switch (color) {
+    case .red: return 1;
+    case .green, .blue: return 2;
+    }
+}
+
+// => i32 122
+export i32 switchesNames() {
+    return worth(.red) * 100 + worth(.green) * 10 + worth(Color.blue);
+}
+
+// => i32 12
+export i32 switchesBools() {
+    i32 all = 0;
+    bool value = true;
+    for (i32 i in 0..2) {
+        switch (value) {
+        case true: all = all * 10 + 1;
+        case false: all = all * 10 + 2;
+        }
+        value = !value;
+    }
+    return all;
+}
+
+// => i32 5050
+export i32 loops() {
+    i32 sum = 0;
+    i32 i = 0;
+    while (true) {
+        i += 1;
+        if (i > 100) { break; }
+        sum += i;
+    }
+    return sum;
+}
+
+// => i32 233168
+export i32 multiples() {
+    i32 sum = 0;
+    for (i32 i = 1; i < 1000; i += 1) {
+        if (i % 3 != 0 && i % 5 != 0) continue;
+        sum += i;
+    }
+    return sum;
+}
+
+// Swapping in a loop needs all new values at once.
+// => i32 6765
+export i32 fibonacci() {
+    i32 a = 0;
+    i32 b = 1;
+    for (i32 i in 0..20) {
+        i32 next = a + b;
+        a = b;
+        b = next;
+    }
+    return a;
+}
+
+// => i32 21
+export i32 swaps() {
+    (i32, i32) pair = {1, 2};
+    for (i32 i in 0..3) { pair = {pair.1, pair.0}; }
+    return pair.0 * 10 + pair.1;
+}
+
+// => i32 18
+export i32 assignsLater() {
+    i32 total = 0;
+    for (i32 i in 0..4) {
+        i32 x;
+        if (i % 2 == 0) { x = i; } else { x = i * 4; }
+        total += x;
+    }
+    return total;
+}
+
+i32 gcd(i32 a, i32 b) { return b == 0 ? a : gcd(b, a % b); }
+
+// => i32 6
+export i32 recursion() { return gcd(id(54), id(24)); }
+
+// => i32 10
+export i32 choosesNested() {
+    i32 x = id(7);
+    return x > 5 ? x > 8 ? 1 : x == 7 ? 10 : 2 : 3;
+}
+
+// => trap explicit
+export void stops() { @trap(); }
+
+never fails() { @trap(); }
+
+// => i32 4
+export i32 neverConverts() { return id(1) == 1 ? 4 : fails(); }
+
+// => i32 6
+export i32 emptyRanges() {
+    i32 count = 0;
+    for (i32 i in 5..5) { count += 100; }
+    for (i32 i in 5..2) { count += 100; }
+    for (u8 i in 250..255) { count += 1; }
+    for (;;) { count += 1; break; }
+    return count;
+}

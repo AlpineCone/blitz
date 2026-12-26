@@ -131,7 +131,7 @@ A global without an initial value is zero. The initial value of a global or cons
 | `defer f();` | Runs when the block around it is left, in whichever way. The last one runs first |
 | `{ }` | A block. Its variables end with it |
 
-Conditions must be `bool`. A variable cannot have the name of anything else that is visible. The variables of a loop over elements or a range, and those that a condition or a `match` declares, cannot change.
+Conditions must be `bool`. A variable can have the name of a function or a global variable, and hides it. It cannot have the name of a type or of another variable that is visible. The variables of a loop over elements or a range, and those that a condition or a `match` declares, cannot change.
 
 Two conditions declare variables for the code that runs when they hold:
 
@@ -237,6 +237,10 @@ These change the arithmetic operators `+` `-` `*` inside them, but not in the ar
 ## Undefined behavior
 
 The rules of [LIL](lil.md#undefined-behavior) apply. In HIL, only these can break them: pointers to memory that no longer exists, data races, and the operations that drop a check or make a promise.
+
+## Limits
+
+A file can be up to 4 GiB. Parentheses, blocks and types can be nested 1000 levels deep, and the longest chain of operations in one expression, or of `else if`, can have 2000 parts.
 
 ## Not supported yet
 

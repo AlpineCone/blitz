@@ -1,6 +1,7 @@
 #include "blitz/base/hashMap.hpp"
 #include "blitz/hil/text.hpp"
 #include "hil/bodyParser.hpp"
+#include "types/names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -55,6 +56,14 @@ public:
     {
         const std::size_t errors = diagnostics.errorCount();
         findDeclarations();
+        // Types that contain themselves would confuse everything else, so they end this early.
+        for (std::size_t index = 0; index < declarations.size() && !cursor.hasFailed(); ++index)
+        {
+            if (declarations[index].type.isValid())
+            {
+                readHeader(index);
+            }
+        }
         for (std::size_t index = 0; index < declarations.size() && !cursor.hasFailed(); ++index)
         {
             readHeader(index);
@@ -194,6 +203,14 @@ private:
                 return;
             }
             const std::string_view word = cursor.spelling(cursor.peek());
+            if (cursor.isAt(TokenKind::Invalid))
+            {
+                const bool isQuote = word[0] == '"' || word[0] == '\'' || word[0] == '`';
+                cursor.fail(cursor.currentLocation(),
+                            isQuote ? std::format("this has no closing {}", word[0])
+                                    : "nothing in the language starts like this");
+                return;
+            }
             if (cursor.isAt(TokenKind::Sign))
             {
                 const bool opens = word == "(" || word == "[" || word == "{";
@@ -220,7 +237,7 @@ private:
                 }
             }
             else if (item.name.empty() && depth == 0 && cursor.isAt(TokenKind::Word) &&
-                     word != "fn" && word != "align" &&
+                     !isKeyword(word) &&
                      (cursor.isAtSign("(", 1) || cursor.isAtSign("=", 1) ||
                       cursor.isAtSign(";", 1)))
             {
@@ -354,6 +371,7 @@ private:
         if (!input.hasFailed() && !isFinite(item.type))
         {
             diagnostics.error(item.place, std::format("`{}` would contain itself", item.name));
+            cursor.giveUp();
         }
     }
 
@@ -458,6 +476,11 @@ private:
         if (!input.hasFailed() && cases.empty())
         {
             input.fail(input.currentLocation(), "a variant needs at least one case");
+        }
+        if (cases.empty())
+        {
+            // Something for the rest of the file to work with.
+            cases.push({.name = module->types.name(type), .payload = module->types.voidType()});
         }
         module->types.defineVariant(type, cases);
     }

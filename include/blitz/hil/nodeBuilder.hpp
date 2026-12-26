@@ -185,8 +185,11 @@ private:
     void markAddressTaken(Node place);
     // `never` if all of the statements end that way.
     [[nodiscard]] Type flowOf(std::span<const Node> alternatives) const;
-    // The type that all alternatives of an expression share. Invalid if none has one yet.
+    [[nodiscard]] std::uint64_t alignmentOf(Type pointer) const;
+    // The type of a choice between values. It is invalid if something else has to tell the type.
     std::optional<Type> commonType(std::span<const Node> alternatives);
+    [[nodiscard]] Type preferredType(std::span<const Node> alternatives) const;
+    [[nodiscard]] std::optional<Node> findMismatch(std::span<const Node> alternatives) const;
     Node atomic(BuiltinKind kind, std::span<const Node> operands,
                 std::span<const lil::Ordering> orders);
     Node finishBuiltin(BuiltinKind kind, Type type, std::span<const Node> operands,

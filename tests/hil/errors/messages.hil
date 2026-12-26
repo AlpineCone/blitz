@@ -1,0 +1,346 @@
+// Every program ends with an error that contains the text above it.
+---
+// error: expected `;`, got `}`
+export i32 f() { return 5 }
+---
+// error: there is no `x` here
+i32 f() { return x; }
+---
+// error: 300 does not fit into `u8`
+i32 f() { return 300 as u8; }
+---
+// error: 300 does not fit into `u8`
+i32 f() { u8 x = 300; return x; }
+---
+// error: expected `i32`, but this is `i64`; `as i32` converts it
+i32 f(i64 x) { return x; }
+---
+// error: a condition must be `bool`, but this is `i32`
+i32 f(i32 x) { if (x) { return 1; } return 2; }
+---
+// error: `f` can end without returning a value
+i32 f(i32 x) { if (x == 1) { return 1; } }
+---
+// error: `x` may not have a value yet
+i32 f() { i32 x; return x; }
+---
+// error: `x` may not have a value yet
+i32 f(bool b) { i32 x; if (b) { x = 1; } return x; }
+---
+// error: `x` may not have a value yet
+i32 f(bool b) { i32 x; while (b) { x = 1; break; } return x; }
+---
+// error: this is constant, so it cannot change
+void f() { const i32 x = 1; x = 2; }
+---
+// error: this is constant, so it cannot change
+void f(*const i32 p) { p.* = 1; }
+---
+// error: this pointer may be null; check it with `is *i32 name`
+void f(?*i32 p) { p.* = 1; }
+---
+// error: expected `*i32`, but this is `?*i32`
+void f(?*i32 p) { *i32 q = p; }
+---
+// error: this switch has no case for `b`
+enum E { a, b } i32 f(E e) { switch (e) { case .a: return 1; } }
+---
+// error: another case has this value already
+i32 f(i32 e) { switch (e) { case 1: return 1; case 1: return 2; else: return 3; } }
+---
+// error: another case has this value already
+i32 f(i32 e) { switch (e) { case 1..5: return 1; case 3: return 2; else: return 3; } }
+---
+// error: this switch has no case for -2147483648; add it or `else`
+i32 f(i32 e) { switch (e) { case 1: return 1; } return 2; }
+---
+// error: `E` has no `c`
+enum E { a, b } i32 f(E e) { return e == .c ? 1 : 2; }
+---
+// error: `P` has no member `y`
+struct P { i32 x; } i32 f(P p) { return p.y; }
+---
+// error: `P` has no field `y`
+struct P { i32 x; } P f() { return {.y = 1}; }
+---
+// error: `P` has 1 field, but this list has 2
+struct P { i32 x; } P f() { return {1, 2}; }
+---
+// error: `P` would contain itself
+struct P { P x; } P f() { return {}; }
+---
+// error: this match has no case for `b`
+variant V { i32 a; void b; } i32 f(V v) { return match (v) { a(x) => x; }; }
+---
+// error: this case has 0 values, not 1
+variant V { i32 a; void b; } i32 f(V v) { return v is b(x) ? 1 : 0; }
+---
+// error: there is no `x` here
+variant V { i32 a; void b; } i32 f(V v) { if (v is a(x) || x == 1) { return 1; } return 0; }
+---
+// error: `try` returns errors of `E`, which this function cannot return
+error E { A } E!i32 g() { return 1; } i32 f() { return try g(); }
+---
+// error: expected `i32`, but this is `E!i32`
+error E { A } E!i32 g() { return 1; } i32 f() { return g(); }
+---
+// error: this error is ignored; use `try` or `catch`
+error E { A } E!i32 g() { return 1; } void f() { g(); }
+---
+// error: nothing uses this value
+void f(i32 x) { x + 1; }
+---
+// error: there is no loop here
+i32 f() { break; return 1; }
+---
+// error: no loop around this has that label
+void f() { while (true) { while (true) { break outer; } } }
+---
+// error: `defer` cannot leave the code around it
+void f() { defer { return; } }
+---
+// error: `g` takes 1 argument, not 0
+i32 g(i32 x) { return x; } i32 f() { return g(); }
+---
+// error: `g` takes 1 argument, not 2
+i32 g(i32 x) { return x; } i32 f() { return g(1, 2); }
+---
+// error: expected `i32`, but this is a number with a fraction
+i32 g(i32 x) { return x; } i32 f() { return g(1.5); }
+---
+// error: expected `i32`, but this is `*const [4]u8`
+i32 f() { return "text"; }
+---
+// error: division by zero
+i32 f() { return 1 / 0; }
+---
+// error: `[2]i32` has 2 elements, but this list has 3
+i32 f() { [2]i32 a = {1, 2, 3}; return a[0]; }
+---
+// error: `[2]i32` has no element 2
+i32 f() { [2]i32 a = {1, 2}; return a[2]; }
+---
+// error: the two sides have different types: `i32` and `u32`
+i32 f(i32 x, u32 y) { return x + y; }
+---
+// error: comparisons cannot be chained; use `&&` or parentheses
+i32 f(i32 x) { return x < 1 < 2; }
+---
+// error: a condition must be `bool`
+i32 f(bool x) { return !5; }
+---
+// error: something else has the name `a` here
+i32 f(i32 a, i32 a) { return a; }
+---
+// error: something else has the name `a` here
+i32 f(i32 a) { i32 a = 1; return a; }
+---
+// error: there is another `f` already
+i32 f() { return 1; } i32 f() { return 2; }
+---
+// error: the initial value of `a` cannot be computed: it depends on itself
+const i32 a = b; const i32 b = a;
+---
+// error: the initial value of `a` cannot be computed: it divides by zero
+const i32 a = 1 / zero(); i32 zero() { return 0; }
+---
+// error: the initial value of `a` cannot be computed: it holds a pointer to memory that only exists meanwhile
+const *i32 a = leak(); *i32 leak() { i32 x = 1; return &x; }
+---
+// error: there is no `@nothing`
+i32 f() { return @nothing(1); }
+---
+// error: there is no `if` here
+i32 f() { return `if`; }
+---
+// error: this is constant, so it cannot change
+i32 f() { for (i32 i in 0..3) { i = 1; } return 1; }
+---
+// error: `i32` cannot become `bool`; compare it with zero
+i32 f(i32 x) { return x as bool; }
+---
+// error: `*i32` cannot become `i32`; `@toAddress` gives the address
+i32 f(*i32 x) { return x as i32; }
+---
+// error: `*i32` cannot become `*u8`; `@pointerCast` changes what a pointer points to
+i32 f(*i32 x) { return (x as *u8).* as i32; }
+---
+// error: this field has no address, because it shares a byte with others
+packed struct P { u3 a; u5 b; } void f(P p) { *u3 a = &p.a; }
+---
+// error: only variables and memory can be assigned to
+void f() { 5 = 3; }
+---
+// error: expected `,`, got `6`
+void f() { f(5 6); }
+---
+// error: expected `;` or `}`, but the file ends here
+void f() { f(); 
+---
+// error: a condition must be `bool`, but this is `i32`
+i32 f(i32 x) { return x ? 1 : 2; }
+---
+// error: expected `i32`, but this is a number with a fraction
+i32 f(bool x) { return x ? 1 : 2.5; }
+---
+// error: there is no `auto` here
+i32 f(bool x) { auto y = 1; return 1; }
+---
+// error: '1g' is not a base 16 number
+i32 f(bool x) { return 0x1g; }
+---
+// error: this has no closing "
+i32 f(bool x) { return "abc }
+---
+// error: a character is one byte
+export i32 f(bool x) { return 'ab'; }
+---
+// error: a function from elsewhere has no body
+extern "C" i32 f() { return 1; }
+---
+// error: a function needs a body, unless it is `extern "C"`
+i32 f();
+---
+// error: `fallthrough` has to be the last statement of a case, and another case has to follow
+i32 f(i32 x) { fallthrough; }
+---
+// error: `fallthrough` has to be the last statement of a case, and another case has to follow
+i32 f(i32 x) { switch (x) { else: fallthrough; } }
+---
+// error: only variables and memory can be assigned to
+i32 f(i32 x) { return @checked(x) = 1; }
+---
+// error: there is another `x` already
+struct S { i32 x; i32 x; }
+---
+// error: there is another `a` already
+enum E { a, a }
+---
+// error: the value of this name does not fit into the integer
+enum E : u8 { a = 255, b }
+---
+// error: there is no type `foo`
+foo f() { return 1; }
+---
+// error: expected `i32`, but this is a number with a fraction
+i32 f(i32 x) { x += 1.5; return x; }
+---
+// error: `&` does not work with `f32`
+i32 f(f32 x) { return x & 1; }
+---
+// error: expected `usize`, but this is a number with a fraction
+i32 f([]i32 x) { return x[1.5]; }
+---
+// error: `i32` has no member `y`
+i32 f(i32 x) { return x.y; }
+---
+// error: `.*` needs a pointer
+i32 f(i32 x) { return x.*; }
+---
+// error: `i32` cannot be called
+i32 f(i32 x) { return x(1); }
+---
+// error: `i32` has no elements
+i32 f(i32 x) { return x[1]; }
+---
+// error: `i32` has no field `a`
+i32 f(i32 x) { return @sizeOf(void) + @offsetOf(i32, a); }
+---
+// error: expected `i32`, but this is `<4>i32`
+i32 f(<4>i32 x) { return x; }
+---
+// error: integers have 1 to 65535 bits
+i32 f(i0 x) { return 1; }
+---
+// error: -1 does not fit into `usize`
+i32 f([-1]i32 x) { return 1; }
+---
+// error: this number needs a type here, such as `1 as i32`
+i32 f() { return @min(1, 2); }
+---
+// error: a condition must be `bool`
+i32 f(u8 x) { return @addCarry(x, 1, 2).0; }
+---
+// error: `@atomicLoad` cannot have this memory order
+u32 x = 1; i32 f() { return @atomicLoad(&x, .release); }
+---
+// error: expected `)`, got `,`
+i32 f() { return (1, 2); }
+---
+// error: this needs a type here
+i32 f() { (i32 a, i32 b) = {1, 2, 3}; return a; }
+---
+// error: `f` can end without leaving the program or looping
+never f() { }
+---
+// error: this function returns nothing
+void f() { return 1; }
+---
+// error: this function returns `i32`
+i32 f() { return; }
+---
+// error: the initial value of `b` cannot be computed: a calculation overflows
+const u8 a = 200; const u8 b = twice(a); u8 twice(u8 x) { return @checked(x * 2); }
+---
+// error: the initial value of `a` cannot be computed: it depends on itself
+const i32 a = b; const i32 b = c(); i32 c() { return a; }
+---
+// error: expected `i32`, but this is `E`
+error E { A } i32 f(bool b, i32 y) { return b ? E.A : y; }
+---
+// error: expected `i32`, but this is a number with a fraction
+i32 f(bool b) { return (b ? 5 : 1.5) as i32; }
+---
+// error: `s` needs an initial value, because it holds a pointer that must not be null
+struct S { *i32 p; } S s;
+---
+// error: there is no type ``a``
+`a` = 1;
+---
+// error: there is no `if` here
+i32 f() { return `if`(); }
+---
+// error: values of the type `S` cannot be compared
+struct S { i32 x; } i32 f(S s) { return s == s ? 1 : 0; }
+---
+// error: expected `i32`, but this is null
+i32 f(i32 x) { return x == null ? 1 : 0; }
+---
+// error: `f32` cannot become `bool`
+i32 f(f64 x) { return x as f32 as bool ? 1 : 0; }
+---
+// error: expected `;`, got `}`
+void f(i32 x) { x = x + 1 }
+---
+// error: there is no `sizeof` here
+i32 f() { return sizeof(1); }
+---
+// error: expected `i32`, but this is a number with a fraction
+void f(*i32 p) { @atomicStore(p, 1.5, .relaxed); }
+---
+// error: expected `)`, got `,`
+i32 f(i32 x) { return @unchecked(x, 1); }
+---
+// error: functions with `...` can only be defined elsewhere
+export i32 f(...) { return 1; }
+---
+// error: a variant needs at least one case
+variant V { }
+---
+// error: something else has the name `i` here
+void f() { for (i32 i in 0..3) { i32 i = 1; } }
+---
+// error: this range is empty
+i32 f(i64 x) { switch (x) { case 5..3: return 1; else: return 2; } }
+---
+// error: this switch needs a case for `true` and `false`, or `else`
+i32 f(bool x) { switch (x) { case true: return 1; } }
+---
+// error: a condition must be `bool`
+void f() { while (1) { } }
+---
+// error: the elements are `i32`, not `u8`
+void f() { [3]i32 a = {}; for (u8 v in a) { } }
+---
+// error: `a` may not have a value yet
+void f() { [3]i32 a; for (i32 v in a) { } }

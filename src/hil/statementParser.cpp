@@ -36,6 +36,11 @@ Node BodyParser::readScoped()
 
 Node BodyParser::readStatement()
 {
+    const Nesting nesting(*this);
+    if (cursor.hasFailed())
+    {
+        return builder.invalid();
+    }
     const std::string_view word = cursor.spelling(cursor.peek());
     if (cursor.isAtSign("{"))
     {
@@ -216,17 +221,45 @@ Node BodyParser::readSimple()
 
 Node BodyParser::readIf()
 {
-    const SourceLocation place = cursor.currentLocation();
-    cursor.advance();
-    const std::size_t mark = names.size();
-    cursor.expect("(");
-    const Node condition = readChoice();
-    cursor.expect(")");
-    const Node whenTrue = readScoped();
-    names.truncate(mark);
-    const Node whenFalse = cursor.acceptWord("else") ? readScoped() : Node();
-    builder.setLocation(place);
-    return cursor.hasFailed() ? builder.invalid() : builder.ifThen(condition, whenTrue, whenFalse);
+    struct Branch
+    {
+        SourceLocation place;
+        Node condition;
+        Node content;
+    };
+
+    // Long chains of `else if` need no recursion.
+    SmallVector<Branch, 4> branches;
+    Node result = {};
+    do
+    {
+        const SourceLocation place = cursor.currentLocation();
+        cursor.advance();
+        const std::size_t mark = names.size();
+        cursor.expect("(");
+        const Node condition = readChoice();
+        cursor.expect(")");
+        const Node content = readScoped();
+        names.truncate(mark);
+        branches.push({.place = place, .condition = condition, .content = content});
+        if (!cursor.acceptWord("else"))
+        {
+            break;
+        }
+        if (!cursor.isAtWord("if"))
+        {
+            result = readScoped();
+            break;
+        }
+    }
+    while (!cursor.hasFailed());
+    for (std::size_t index = branches.size(); index != 0 && !cursor.hasFailed(); --index)
+    {
+        const Branch& branch = branches[index - 1];
+        builder.setLocation(branch.place);
+        result = builder.ifThen(branch.condition, branch.content, result);
+    }
+    return cursor.hasFailed() ? builder.invalid() : result;
 }
 
 Loop BodyParser::openLoop(Name label)

@@ -9,8 +9,18 @@ std::uint32_t integerBits(const Module& module, Type type)
                                                            : module.types.intBits(type);
 }
 
-std::optional<WideInt> constantInteger(const Module& module, const Body& owner, Node node)
+namespace
 {
+
+// `steps` limits the work, because constants can depend on each other in a circle.
+std::optional<WideInt> evaluate(const Module& module, const Body& owner, Node node,
+                                std::uint32_t& steps)
+{
+    if (steps == 0)
+    {
+        return std::nullopt;
+    }
+    --steps;
     const TypeTable& types = module.types;
     const Type type = owner.type(node);
     switch (owner.kind(node))
@@ -23,12 +33,12 @@ std::optional<WideInt> constantInteger(const Module& module, const Body& owner, 
     {
         const Global& global = *module.global(owner.symbol(node));
         return global.isConst && global.body.root.isValid()
-                   ? constantInteger(module, global.body, global.body.root)
+                   ? evaluate(module, global.body, global.body.root, steps)
                    : std::nullopt;
     }
     case NodeKind::Convert:
     {
-        const auto value = constantInteger(module, owner, owner.child(node, 0));
+        const auto value = evaluate(module, owner, owner.child(node, 0), steps);
         const Type from = owner.type(owner.child(node, 0));
         if (!value || !types.isInteger(type) || !types.isInteger(from))
         {
@@ -47,8 +57,8 @@ std::optional<WideInt> constantInteger(const Module& module, const Body& owner, 
     }
     case NodeKind::Binary:
     {
-        const auto left = constantInteger(module, owner, owner.child(node, 0));
-        const auto right = constantInteger(module, owner, owner.child(node, 1));
+        const auto left = evaluate(module, owner, owner.child(node, 0), steps);
+        const auto right = evaluate(module, owner, owner.child(node, 1), steps);
         if (!left || !right || left->width() != right->width() || !types.isInteger(type))
         {
             return std::nullopt;
@@ -81,6 +91,14 @@ std::optional<WideInt> constantInteger(const Module& module, const Body& owner, 
     default:
         return std::nullopt;
     }
+}
+
+} // namespace
+
+std::optional<WideInt> constantInteger(const Module& module, const Body& owner, Node node)
+{
+    std::uint32_t steps = 1000;
+    return evaluate(module, owner, node, steps);
 }
 
 } // namespace blitz::hil

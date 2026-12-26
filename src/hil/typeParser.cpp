@@ -72,9 +72,8 @@ std::uint32_t BodyParser::readAlignment()
     if (!cursor.hasFailed() && (!std::has_single_bit(value) || value > (1U << 30)))
     {
         cursor.fail(place, "an alignment is a power of two");
-        return 0;
     }
-    return static_cast<std::uint32_t>(value);
+    return cursor.hasFailed() ? 0 : static_cast<std::uint32_t>(value);
 }
 
 std::optional<WideInt> BodyParser::readConstant(Type type)
@@ -95,6 +94,11 @@ std::optional<WideInt> BodyParser::readConstant(Type type)
 
 Type BodyParser::readType()
 {
+    const Nesting nesting(*this);
+    if (cursor.hasFailed())
+    {
+        return {};
+    }
     const Type type = readBaseType();
     if (!type.isValid() || !cursor.isAtSign("!"))
     {

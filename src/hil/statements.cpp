@@ -495,8 +495,8 @@ Node NodeBuilder::returnValue(Node value)
                    ? add(NodeKind::Return, types.neverType())
                    : error(std::format("this function returns `{}`", nameOf(resultType)));
     }
-    if (!isInvalid(value) && !isUntyped(value) && types.kind(resultType) == TypeKind::Void &&
-        typeKind(value) != TypeKind::Void)
+    if (!isInvalid(value) && types.kind(resultType) == TypeKind::Void &&
+        (isUntyped(value) || typeKind(value) != TypeKind::Void))
     {
         return errorAt(value, "this function returns nothing");
     }

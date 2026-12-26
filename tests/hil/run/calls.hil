@@ -1,0 +1,117 @@
+// Values that travel through calls, with the rules of Blitz and with those of C.
+
+struct Small { i32 a; i32 b; }
+struct Mixed { f64 number; i64 count; }
+struct Floats { f32 x; f32 y; f32 z; }
+struct Padded { u8 kind; u32 value; u8 last; }
+struct Large { i64 a; i64 b; i64 c; }
+struct Text { *const u8 start; usize length; }
+union Either { f64 number; i64 bits; }
+error Bad { Wrong }
+
+@noinline i32 id(i32 x) { return x; }
+
+// Exported functions follow the rules of C.
+export Small makeSmall(i32 a, i32 b) { return {a, b}; }
+export i32 useSmall(Small s) { return s.a * 10 + s.b; }
+export Mixed makeMixed(f64 number, i64 count) { return {number, count}; }
+export f64 useMixed(Mixed m, f64 factor) { return m.number * factor + m.count as f64; }
+export Floats scale(Floats f, f32 factor) { return {f.x * factor, f.y * factor, f.z * factor}; }
+export Padded turn(Padded p) { return {.kind = p.last, .value = p.value + 1, .last = p.kind}; }
+export Large makeLarge(i64 a, i64 b, i64 c) { return {a, b, c}; }
+export i64 useLarge(i32 x, Large l, i32 y) { return l.a + l.b * 10 + l.c * 100 + (x + y) as i64; }
+export Either flip(Either e) { return {.bits = e.bits ^ (-1 << 63) as i64}; }
+export Bad!Large tryLarge(bool good) { if (good) return Large{1, 2, 3}; return .Wrong; }
+export Bad!i32 trySmall(bool good) { return good ? 5 : Bad.Wrong; }
+export (i64, f64) pair(i64 a, f64 b) { return {a + 1, b + 1}; }
+export [3]u8 bytes(u8 start) { return {start, start + 1, start + 2}; }
+export u8 firstByte([3]u8 data, [3]u8 more) { return data[0] + more[2]; }
+export i32 slice([]const i32 values) { return values[1] + values.len as i32; }
+export i32 text(Text t) { return t.start[t.length - 1] as i32; }
+
+// The struct does not fit into the registers that are left.
+export i64 crowded(i64 a, i64 b, i64 c, i64 d, i64 e, Text f, i64 g) {
+    return a + b + c + d + e + (f.length as i64) * 100 + g * 1000 + (f.start[0] as i64) * 10000;
+}
+
+// => i32 1
+export i32 smallStructs() {
+    Small s = makeSmall(id(3), 4);
+    Padded p = turn({.kind = 1, .value = 2, .last = 3});
+    return useSmall(s) == 34 && p.kind == 3 && p.value == 3 && p.last == 1 ? 1 : 0;
+}
+
+// => i32 1
+export i32 floatStructs() {
+    Mixed m = makeMixed(1.5, 4);
+    Floats f = scale({1, 2, 3}, 2);
+    Either e = flip({.number = 2.5});
+    (i64 a, f64 b) = pair(1, 2.5);
+    return useMixed(m, 2) == 7 && f.x == 2 && f.y == 4 && f.z == 6 && e.number == -2.5 && a == 2 &&
+            b == 3.5 ? 1 : 0;
+}
+
+// => i32 1
+export i32 largeStructs() {
+    Large l = makeLarge(1, 2, 3);
+    l = makeLarge(l.c, l.b, l.a);
+    Large t = tryLarge(true) catch return 0;
+    Large u = tryLarge(false) catch l;
+    i32 v = trySmall(false) catch trySmall(true) catch 0;
+    return useLarge(1000, l, 2000) == 3123 && t.c == 3 && u.c == 1 && v == 5 ? 1 : 0;
+}
+
+// => i32 1
+export i32 smallArrays() {
+    [3]u8 data = bytes(250);
+    [3]i32 numbers = {5, 6, 7};
+    return data[0] == 250 && data[2] == 252 && firstByte(data, bytes(1)) == 253 && slice(&numbers) == 9 &&
+            text({"abc", 3}) == 'c' ? 1 : 0;
+}
+
+// => i64 977120
+export i64 manyArguments() { return crowded(1, 2, 3, 4, 5, {"a", 1}, 7) + 20 - 15 - 0; }
+
+// => i32 1
+export i32 throughPointers() {
+    fn(i32, i32) Small make = makeSmall;
+    fn(Small) i32 use = &useSmall;
+    fn(i64, i64, i64) Large large = makeLarge;
+    fn(bool) Bad!i32 risky = trySmall;
+    Large l = large(7, 8, 9);
+    return use(make(5, 6)) == 56 && l.b == 8 && (risky(false) catch 3) == 3 && use == useSmall &&
+            use != local ? 1 : 0;
+}
+
+i32 local(Small s) { return s.a; }
+
+// More values than there are registers.
+i32 many(i32 a, i32 b, i32 c, i32 d, i32 e, i32 f, i32 g, i32 h, u8 i, bool j, f32 k, i64 l) {
+    return (a - b) * (c - d) * (e - f) * (g - h) + i as i32 + j as i32 + k as i32 + l as i32;
+}
+
+// => i32 1010
+export i32 internalCalls() {
+    return many(2, 1, 3, 1, 9, 4, 1000, 990, 200, true, 9.75, 700);
+}
+
+i32 apply(fn(i32) i32 change, i32 times, i32 start) {
+    i32 value = start;
+    for (i32 i in 0..times) { value = change(value); }
+    return value;
+}
+
+i32 increase(i32 x) { return x + 3; }
+
+// => i32 16
+export i32 callbacks() { return apply(increase, 5, 1); }
+
+// Arguments are evaluated from left to right.
+i32 trace = 0;
+i32 note(i32 digit) { trace = trace * 10 + digit; return digit; }
+
+// => i32 1234
+export i32 order() {
+    i32 unused = many(note(1), note(2), note(3), note(4), 0, 0, 0, 0, 0, false, 0, 0);
+    return trace;
+}

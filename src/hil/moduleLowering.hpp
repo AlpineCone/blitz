@@ -83,7 +83,7 @@ private:
 
 // Computes the initial values of all globals, by running code where that is needed. Returns
 // nothing after reporting an error.
-[[nodiscard]] std::optional<std::vector<InitialValue>> computeInitialValues(const Module& module,
-                                                                            Diagnostics& sink);
+[[nodiscard]] std::optional<std::vector<InitialValue>>
+computeInitialValues(const Module& module, std::uint64_t stepLimit, Diagnostics& sink);
 
 } // namespace blitz::hil

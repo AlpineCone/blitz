@@ -1,5 +1,6 @@
 #include "blitz/hil/module.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace blitz::hil
@@ -36,6 +37,32 @@ Symbol Module::find(std::string_view symbolName) const
     const Name name = names.find(symbolName);
     const Symbol* symbol = name.isValid() ? symbolByName.find(name) : nullptr;
     return symbol != nullptr ? *symbol : Symbol();
+}
+
+bool Module::canBeZero(Type type) const
+{
+    switch (types.kind(type))
+    {
+    case TypeKind::Pointer:
+        return types.pointerOptions(type).isNullable;
+    case TypeKind::Function:
+        return false;
+    case TypeKind::Array:
+        return types.count(type) == 0 || canBeZero(types.element(type));
+    case TypeKind::Vector:
+    case TypeKind::ErrorResult:
+        return canBeZero(types.element(type));
+    case TypeKind::Tuple:
+        return std::ranges::all_of(types.members(type),
+                                   [&](Type member) { return canBeZero(member); });
+    case TypeKind::Struct:
+        return std::ranges::all_of(types.fields(type),
+                                   [&](const Field& field) { return canBeZero(field.type); });
+    case TypeKind::Variant:
+        return canBeZero(types.variantCases(type)[0].payload);
+    default:
+        return true;
+    }
 }
 
 Type Module::findType(std::string_view typeName) const
