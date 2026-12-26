@@ -4,9 +4,31 @@ ColumnLimit: 100
 IndentWidth: 4
 AccessModifierOffset: -4
 AllowShortFunctionsOnASingleLine: Inline
-AlwaysBreakTemplateDeclarations: Yes
+AllowShortLambdasOnASingleLine: All
+BreakTemplateDeclarations: Yes
 DerivePointerAlignment: false
 PointerAlignment: Left
 IncludeBlocks: Regroup
+InsertBraces: true
+LambdaBodyIndentation: OuterScope
 InsertNewlineAtEOF: true
 SeparateDefinitionBlocks: Always
+# BSD (Allman) braces: every opening brace that starts a block goes on its own line.
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterExternBlock: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+  BeforeWhile: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false

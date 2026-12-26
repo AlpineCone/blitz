@@ -1,0 +1,29 @@
+add_library(blitzTestSupport STATIC support/test.cpp)
+target_include_directories(blitzTestSupport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(blitzTestSupport PUBLIC blitz::blitz PRIVATE blitzOptions)
+
+# Adds one test program per module, so that ctest can run them side by side.
+function(blitzAddTest name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE blitzTestSupport blitzOptions)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+blitzAddTest(baseTests
+    base/arenaTests.cpp
+    base/diagnosticsTests.cpp
+    base/hashMapTests.cpp
+    base/smallVectorTests.cpp
+    base/stringInternerTests.cpp
+    base/threadPoolTests.cpp
+)
+blitzAddTest(wideIntTests base/wideIntTests.cpp)
+blitzAddTest(floatTests base/floatValueTests.cpp)
+blitzAddTest(floatTextTests base/floatTextTests.cpp)
+blitzAddTest(targetTests target/targetTests.cpp)
+blitzAddTest(typeTests types/typeTests.cpp)
+
+# The float tests change the rounding mode of the processor.
+if(NOT MSVC)
+    target_compile_options(floatTests PRIVATE -frounding-math -ffp-contract=off)
+endif()

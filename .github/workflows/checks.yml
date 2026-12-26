@@ -1,0 +1,64 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: GCC release, compiler: g++-14, preset: release }
+          - { name: GCC debug, compiler: g++-14, preset: debug }
+          - { name: Clang release, compiler: clang++-19, preset: release }
+          - { name: Clang memory checks, compiler: clang++-19, preset: sanitize }
+          - { name: Clang thread checks, compiler: clang++-19, preset: threadSanitize }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-14 clang-19 ninja-build
+      - run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: ctest --preset ${{ matrix.preset }}
+
+  windows:
+    name: Visual Studio release
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBLITZ_WARNINGS_AS_ERRORS=ON
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure -j 4
+
+  style:
+    name: Style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-19 clang-format-19 clang-tidy-19 ninja-build
+      - name: Check formatting
+        run: find include src tests -name '*.[ch]pp' | xargs clang-format-19 --dry-run --Werror
+      - name: Check naming and common mistakes
+        run: |
+          cmake --preset debug -DCMAKE_CXX_COMPILER=clang++-19
+          find src tests -name '*.cpp' | xargs -P4 -n1 clang-tidy-19 -p build/debug --quiet
