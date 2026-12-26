@@ -20,6 +20,8 @@ find_package(Threads REQUIRED)
 include(cmake/BlitzOptions.cmake)
 
 add_library(blitz
+    src/backend/x86/encoder.cpp
+    src/backend/x86/instruction.cpp
     src/base/allocator.cpp
     src/base/arena.cpp
     src/base/assert.cpp

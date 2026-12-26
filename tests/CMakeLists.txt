@@ -38,3 +38,9 @@ if(MSVC)
 else()
     target_compile_options(floatTests PRIVATE -frounding-math -ffp-contract=off)
 endif()
+blitzAddTest(x86EncoderTests x86/encoderTests.cpp)
+target_include_directories(x86EncoderTests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(x86EncoderTests PRIVATE
+    BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}"
+    BLITZ_ENCODINGS_OUTPUT="${CMAKE_CURRENT_BINARY_DIR}/encodings.txt"
+)
