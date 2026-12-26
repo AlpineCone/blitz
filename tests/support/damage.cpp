@@ -15,7 +15,7 @@ namespace
 std::pair<std::size_t, std::size_t> anyWord(Random& random, const std::string& text)
 {
     const std::size_t start = text.find_first_not_of(" \n", random.below(text.size()));
-    const std::size_t begin = start == std::string::npos ? 0 : start;
+    const std::size_t begin = start == std::string::npos ? text.find_first_not_of(" \n") : start;
     const std::size_t end = std::min(text.find_first_of(" \n", begin), text.size());
     return {begin, end - begin};
 }
