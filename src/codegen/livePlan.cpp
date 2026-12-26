@@ -136,13 +136,19 @@ void LivePlan::use(Value value, std::uint32_t position)
     Lifetime& lifetime = lifetimes[value.index()];
     ++lifetime.uses;
     std::uint32_t last = position;
+    bool isCircular = false;
     // A loop that starts after the definition may come back to this use.
     for (std::uint32_t loop = loopOf[position];
          loop != noLoop && loops[loop].first > lifetime.first; loop = loops[loop].parent)
     {
         last = loops[loop].last;
+        isCircular = true;
     }
-    lifetime.last = std::max(lifetime.last, last);
+    if (last >= lifetime.last)
+    {
+        lifetime.isCircular = isCircular || (lifetime.isCircular && last == lifetime.last);
+        lifetime.last = last;
+    }
 }
 
 void LivePlan::findLifetimes(const lil::Function& function)
@@ -157,7 +163,8 @@ void LivePlan::findLifetimes(const lil::Function& function)
         {
             // Jumps back to the block write its parameters, so these keep their place.
             lifetimes[parameter.index()] = {.first = position,
-                                            .last = isLoopStart ? loops[loop].last : position};
+                                            .last = isLoopStart ? loops[loop].last : position,
+                                            .isCircular = isLoopStart};
         }
         for (const lil::Instruction instruction : function.instructions(block))
         {

@@ -44,6 +44,13 @@ public:
         return lifetimes[value.index()].last;
     }
 
+    // Whether a jump back at the end of the last block may lead to more uses, so that the value
+    // has to survive all of that block.
+    [[nodiscard]] bool isCircular(lil::Value value) const
+    {
+        return lifetimes[value.index()].isCircular;
+    }
+
 private:
     static constexpr std::uint32_t unreached = 0xffffffff;
     static constexpr std::uint32_t noLoop = 0xffffffff;
@@ -53,6 +60,7 @@ private:
         std::uint32_t uses = 0;
         std::uint32_t first = 0;
         std::uint32_t last = 0;
+        bool isCircular = false;
     };
 
     // Blocks from the target of a backward jump to the last such jump. Loops never overlap in

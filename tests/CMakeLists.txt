@@ -44,3 +44,6 @@ target_compile_definitions(x86EncoderTests PRIVATE
     BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}"
     BLITZ_ENCODINGS_OUTPUT="${CMAKE_CURRENT_BINARY_DIR}/encodings.txt"
 )
+blitzAddTest(nativeTests native/nativeProgram.cpp native/programTests.cpp)
+target_compile_definitions(nativeTests PRIVATE BLITZ_TEST_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+blitzAddTest(nativeRandomTests native/nativeProgram.cpp native/randomTests.cpp)

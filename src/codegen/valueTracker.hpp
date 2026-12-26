@@ -79,7 +79,7 @@ public:
     void define(Value value, Register reg, const StorageInfo& info)
     {
         State& state = start(value, info);
-        if (state.uses != 0 || plan->lastPosition(value) > position)
+        if (state.uses != 0 || isNeededLater(value))
         {
             occupy(reg, value);
             state.reg = reg;
@@ -98,7 +98,7 @@ public:
         state.slot = frame.allocate(info.size, info.alignment());
         state.ownsSlot = true;
         state.isInSlot = true;
-        if (state.uses == 0 && plan->lastPosition(value) <= position)
+        if (isDying(value))
         {
             dying.push(value);
         }
@@ -127,7 +127,8 @@ public:
             }
             state.isRepeated = state.lastInstruction == instruction;
             state.lastInstruction = instruction;
-            if (--state.uses == 0 && plan->lastPosition(value) <= position)
+            --state.uses;
+            if (isDying(value))
             {
                 dying.push(value);
             }
@@ -137,8 +138,7 @@ public:
     // Whether nothing needs the value after the current instruction.
     [[nodiscard]] bool isDying(Value value) const
     {
-        const State& state = states[value.index()];
-        return state.uses == 0 && plan->lastPosition(value) <= position;
+        return states[value.index()].uses == 0 && !isNeededLater(value);
     }
 
     [[nodiscard]] const StorageInfo& storage(Value value) const
@@ -204,7 +204,8 @@ public:
             machine.load(reg, state.slot, state.info);
             return reg;
         }
-        if (isDying(value) && !isPinned(old) && !state.isRepeated)
+        const bool isDisposable = isDying(value) || (state.uses == 0 && state.isInSlot);
+        if (isDisposable && !isPinned(old) && !state.isRepeated)
         {
             vacate(old);
             pin(old);
@@ -418,9 +419,9 @@ private:
         state.info = info;
         state.uses = plan->useCount(value);
         state.isTracked = true;
-        const std::uint32_t last = plan->lastPosition(value);
-        if (last > position)
+        if (isNeededLater(value))
         {
+            const std::uint32_t last = plan->lastPosition(value);
             state.nextExpiring = expiring[last];
             expiring[last] = value;
         }
@@ -433,6 +434,12 @@ private:
         occupants[index(reg)] = value;
         occupied |= bit(reg);
         everUsed |= bit(reg);
+    }
+
+    // Whether later blocks need the value, or a jump back at the end of this one.
+    [[nodiscard]] bool isNeededLater(Value value) const
+    {
+        return plan->lastPosition(value) > position || plan->isCircular(value);
     }
 
     // Breaks the tie between a register and its value.

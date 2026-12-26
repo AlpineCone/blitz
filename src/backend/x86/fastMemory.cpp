@@ -286,10 +286,9 @@ void FastGenerator::generatePrefetch(Instruction instruction)
 
 void FastGenerator::generateThreadAddress(Instruction instruction)
 {
-    const Value global = function->operands(instruction)[0];
     const Register reg = newGeneral();
     encoder.loadThreadPointer(reg);
-    encoder.addThreadOffset(reg, object::Symbol(function->data(global).owner));
+    encoder.addThreadOffset(reg, object::Symbol(function->info(instruction).symbol().index()));
     defineResult(instruction, reg);
 }
 
@@ -328,9 +327,15 @@ void FastGenerator::generateAtomicUpdate(Instruction instruction)
     const Width width = memoryWidth(type);
     const Width size = operationWidth(bits);
     const bool isSigned = kind == MinS || kind == MaxS;
+    const bool isOneInstruction =
+        kind == Exchange || ((kind == Add || kind == Sub) && nativeWidth(bits).has_value());
+    if (!isOneInstruction)
+    {
+        tracker.reserve(Register::Rax);
+    }
     const Address address = addressOf(operands[0]);
 
-    if (kind == Exchange || ((kind == Add || kind == Sub) && nativeWidth(bits)))
+    if (isOneInstruction)
     {
         Register reg = Register::None;
         if (isFloat)
@@ -365,7 +370,6 @@ void FastGenerator::generateAtomicUpdate(Instruction instruction)
     }
 
     // Computes the new value from the old one until no other thread interferes.
-    tracker.reserve(Register::Rax);
     const Register old = Register::Rax;
     const Register changed = newGeneral();
     const Register right =

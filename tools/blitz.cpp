@@ -134,6 +134,27 @@ void provideLibrary(lil::Interpreter& interpreter, const DataLayout& layout)
         }
         return {};
     });
+    // Of all system calls, only writing.
+    interpreter.provide("__blitz_syscall",
+                        [=](lil::Interpreter& running, Arguments arguments) -> lil::HostResult
+    {
+        const auto word = [&](std::size_t index)
+        { return arguments[index].scalar().bits.toUnsigned().value_or(0); };
+        if (word(0) != 1 || word(1) != 1)
+        {
+            return {.undefined = std::format("system call {} needs a real system", word(0))};
+        }
+        const auto bytes = running.memory().readBytes(
+            {.bits = arguments[2].scalar().bits.resize(pointerBits, Signedness::Unsigned),
+             .origin = lil::ExposedOrigin},
+            word(3));
+        if (!bytes)
+        {
+            return {.undefined = bytes.error().message};
+        }
+        write(stdout, std::string(bytes->begin(), bytes->end()));
+        return {.values = {arguments[3]}};
+    });
     interpreter.provide("abort", [](lil::Interpreter&, Arguments) -> lil::HostResult
     { return {.trap = lil::TrapReason::Explicit}; });
 }
