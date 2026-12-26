@@ -215,7 +215,8 @@ public:
         {
             return generator.generate(function);
         }
-        std::call_once(prepared, [&] { legalizer.emplace(module, features); });
+        std::call_once(prepared,
+                       [&] { legalizer = std::make_unique<Legalizer>(module, features); });
         std::optional<lil::Function> placed;
         if (function.hasFloating())
         {
@@ -247,7 +248,7 @@ private:
     const lil::Module& module;
     const CpuFeatures& features;
     std::once_flag prepared;
-    std::optional<Legalizer> legalizer;
+    std::unique_ptr<Legalizer> legalizer;
 };
 
 } // namespace

@@ -127,16 +127,20 @@ FunctionLegalizer::Parts FunctionLegalizer::constantParts(Value value)
         {
             return {result.nullPointer(type)};
         }
-        if (type.isFloat())
+        if (const auto number = source.constantFloat(value))
         {
-            const FloatValue number = *source.constantFloat(value);
-            return isSoftFloat(type) ? Parts(math.constant(number.toBits()))
-                                     : Parts{result.floatConstant(type, number)};
+            return isSoftFloat(type) ? Parts(math.constant(number->toBits()))
+                                     : Parts{result.floatConstant(type, *number)};
         }
-        return Parts(math.constant(*source.constantBits(value)));
+        if (const auto bits = source.constantBits(value))
+        {
+            return Parts(math.constant(*bits));
+        }
+        break;
     default:
-        return poisonParts(type);
+        break;
     }
+    return poisonParts(type);
 }
 
 Words FunctionLegalizer::lane(Value value, std::size_t index)

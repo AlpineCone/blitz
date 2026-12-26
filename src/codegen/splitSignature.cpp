@@ -31,14 +31,18 @@ Passing registerForm(Type type)
     {
         return {.form = PassForm::Whole, .whole = type};
     }
-    if (!type.isVector() || type.isScalable() || type.laneCount() == 1 || type.holdsPointers())
+    if (!type.isVector() || type.isScalable() || type.holdsPointers())
     {
         return {};
     }
     const std::uint32_t lane = type.elementBits(64);
-    if (lane < 8 || lane > 64 || !std::has_single_bit(lane))
+    if (lane < 8 || lane > 64 || !std::has_single_bit(lane) || (type.laneCount() == 1 && lane < 64))
     {
         return {};
+    }
+    if (type.laneCount() == 1 && type.holdsFloats())
+    {
+        return {.form = PassForm::Memory}; // An exception that C compilers make.
     }
     switch (std::uint64_t{lane} * type.laneCount())
     {

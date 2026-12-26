@@ -85,3 +85,20 @@ entry:
     %a = load.i8 %byte
     ret %a
 }
+
+fn @returnsSplat() -> <4>i32, <2>f64 {
+entry:
+    ret splat 7, <1.0, 2.0>
+}
+
+// => i32 14
+export fn @readsBackSplat() -> i32 {
+entry:
+    %a, %b = call @returnsSplat()
+    %c = reduce.add.<4>i32 %a
+    %d = ftoi.s.<2>i32 %b
+    %e = extract.<2>i32 %d, 1
+    %f = mul.i32 %e, 7
+    %g = sub.i32 %c, %f
+    ret %g
+}

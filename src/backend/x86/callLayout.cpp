@@ -41,11 +41,7 @@ CallLayout layoutCall(const lil::Signature& signature, std::span<const lil::Type
     const auto addValue = [&](lil::Type type)
     {
         const std::uint64_t size = type.isFloat() && type.elementBits(64) > 64 ? 16 : 8;
-        if (type == LongDouble)
-        {
-            addToStack(size, size);
-        }
-        else if (type.isFloat() && layout.vectorCount < VectorParameterCount)
+        if (type != LongDouble && type.isFloat() && layout.vectorCount < VectorParameterCount)
         {
             layout.parameters.push({.reg = vectorRegister(layout.vectorCount++)});
         }

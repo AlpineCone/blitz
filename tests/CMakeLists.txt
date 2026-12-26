@@ -73,6 +73,10 @@ if(TARGET blitzTool AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
 
     blitzAddInterfaceTest(nativeInterfaceTests native/interface.lil native/interfaceTests.cpp)
     blitzAddInterfaceTest(hilInterfaceTests hil/interface.hil hil/interfaceTests.cpp)
+    blitzAddTest(nativeWideInterfaceTests native/wideInterfaceTests.cpp)
+    # Compilers mention that the convention for large vectors depends on the processor.
+    set_source_files_properties(native/wideInterfaceTests.cpp PROPERTIES COMPILE_OPTIONS
+        "-Wno-psabi;$<$<CXX_COMPILER_ID:Clang>:-Wno-bit-int-extension>")
     add_test(NAME frontendExample COMMAND frontendExample)
     set_tests_properties(frontendExample PROPERTIES
                          PASS_REGULAR_EXPRESSION "In memory, the sum is 60\\.")

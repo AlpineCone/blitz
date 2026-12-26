@@ -412,7 +412,7 @@ Words WordMath::saturating(Opcode opcode, const Words& left, const Words& right,
                            std::uint32_t width)
 {
     using enum Opcode;
-    const auto limit = [&](WideInt value) { return constant(value); };
+    const auto limit = [&](const WideInt& value) { return constant(value); };
     const WideInt smallest = WideInt::smallest(width, Signedness::Signed);
     const WideInt largest = WideInt::largest(width, Signedness::Signed);
     switch (opcode)
